@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "product": "BROray-Light",
+  "channel": "stable",
+  "version": "3.5.13",
+  "issuedAt": "2026-12-19T22:27:16Z",
+  "expiresAt": "2027-03-19T22:27:16Z",
+  "archives": {
+    "arm64": {
+      "url": "https://github.com/BROadmin/BROray-Light/releases/download/v3.5.13/broray-light-3.5.13-linux-arm64.tar.gz",
+      "sizeBytes": 3304124,
+      "sha256": "06078d18571251a8b8665e83c40f248b55a60f63c5937087b1a08da74bb8cb42"
+    },
+    "armv7": {
+      "url": "https://github.com/BROadmin/BROray-Light/releases/download/v3.5.13/broray-light-3.5.13-linux-armv7.tar.gz",
+      "sizeBytes": 3453145,
+      "sha256": "14f07d6b50805634c3f4cc610190c5a5752491f4dbfea268d0fd93553ea811c6"
+    },
+    "mips": {
+      "url": "https://github.com/BROadmin/BROray-Light/releases/download/v3.5.13/broray-light-3.5.13-linux-mips.tar.gz",
+      "sizeBytes": 3264100,
+      "sha256": "ce2090147f8f4ca5d87223bc1ba5308371a579870796045a7a11cf49208fda39"
+    },
+    "mipsel": {
+      "url": "https://github.com/BROadmin/BROray-Light/releases/download/v3.5.13/broray-light-3.5.13-linux-mipsel.tar.gz",
+      "sizeBytes": 3252581,
+      "sha256": "c73269119d5c88f2bb6ef1ddc3d167cbf147c9acae4405568522a483e44371d6"
+    }
+  }
+}
