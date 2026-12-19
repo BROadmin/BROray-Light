@@ -66,3 +66,36 @@ func TestCoreUnfinishedCleanupRetainsReceipt(t *testing.T) {
 		t.Fatalf("completed receipt remained: %v", err)
 	}
 }
+
+func TestCoreMember(t *testing.T) {
+	for arch, want := range map[string]string{"mips": "xray_softfloat", "mipsle": "xray_softfloat", "arm": "xray", "arm64": "xray", "amd64": "xray"} {
+		if got := coreMember(arch); got != want {
+			t.Errorf("%s: selected %s, expected %s", arch, got, want)
+		}
+	}
+}
+
+func TestArchivePlacement(t *testing.T) {
+	asset := coreAssets["mipsle"]
+	minDisk := asset.binaryBytes + (1 << 20)
+	minRAM := asset.zipBytes + (32 << 20)
+	for _, tc := range []struct {
+		disk, ram int64
+		want      string
+	}{
+		{minDisk + asset.zipBytes, 0, "disk"},
+		{minDisk, minRAM, "tmp"},
+		{minDisk - 1, minRAM, ""},
+		{minDisk, minRAM - 1, ""},
+	} {
+		got, err := selectArchiveDirectory("disk", "tmp", asset, tc.disk, func(path string) (int64, error) {
+			if path != "tmp" || tc.disk < minDisk || tc.disk >= minDisk+asset.zipBytes {
+				t.Fatal("unnecessary RAM probe")
+			}
+			return tc.ram, nil
+		})
+		if got != tc.want || (err != nil) != (tc.want == "") {
+			t.Errorf("%+v => %q, %v", tc, got, err)
+		}
+	}
+}

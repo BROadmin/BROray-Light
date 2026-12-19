@@ -1,0 +1,59 @@
+(
+  set -eu
+  fail() { printf '%s\n' "$*" >&2; exit 1; }
+  [ "$(id -u)" = 0 ] || fail 'Откройте терминал Entware с правами root.'
+  command -v opkg >/dev/null || fail 'Команда opkg не найдена. Проверьте, что открыт терминал Entware.'
+
+  arches=$(opkg print-architecture) || fail 'Не удалось узнать архитектуру Entware.'
+  arch=$(printf '%s\n' "$arches" | awk '
+    $1 == "arch" && $2 != "" && $2 != "all" && $2 != "noarch" { names[$2] = 1 }
+    END {
+      for (name in names) {
+        base = name
+        if (sub(/_kn$/, "", base) && base !~ /_kn$/ && (base in names)) continue
+        print name
+      }
+    }
+  ') || fail 'Не удалось обработать список архитектур Entware.'
+  case "$arch" in
+    aarch64-3.10)
+      target=arm64
+      archive_sha=@archive-arm64@
+      binary_sha=@binary-arm64@ ;;
+    armv7-3.2)
+      target=armv7
+      archive_sha=@archive-armv7@
+      binary_sha=@binary-armv7@ ;;
+    mipsel-3.4)
+      target=mipsel
+      archive_sha=@archive-mipsel@
+      binary_sha=@binary-mipsel@ ;;
+    mips-3.4)
+      target=mips
+      archive_sha=@archive-mips@
+      binary_sha=@binary-mips@ ;;
+    *) fail 'Не удалось выбрать архив. Выполните opkg print-architecture и сверьтесь с таблицей совместимости.' ;;
+  esac
+
+  name=broray-light-@version@-linux-$target.tar.gz
+  src=/opt/$name
+  if [ ! -f "$src" ]; then src=./$name; fi
+  [ -f "$src" ] && [ ! -L "$src" ] || fail "Загрузите файл $name в корень накопителя Entware (/opt) и повторите команду."
+  umask 077
+  work=$(mktemp -d /tmp/broray-light-install.XXXXXX) || fail 'Не удалось создать временный каталог в /tmp.'
+  trap 'rm -f "$work/release.tar.gz" "$work/broray-light"; rmdir "$work"' 0
+  trap 'exit 1' HUP INT TERM
+  cp "$src" "$work/release.tar.gz" || fail 'Не удалось скопировать архив в /tmp. Проверьте свободное место.'
+  printf 'Проверяем BROray-Light @version@ для %s…\n' "$target"
+  printf '%s  %s\n' "$archive_sha" "$work/release.tar.gz" | sha256sum -c - ||
+    fail 'Контрольная сумма архива не совпала. Установка отменена.'
+  tar -xzf "$work/release.tar.gz" -C "$work" broray-light ||
+    fail 'Не удалось извлечь установщик. Проверьте свободное место в /tmp.'
+  printf '%s  %s\n' "$binary_sha" "$work/broray-light" | sha256sum -c - ||
+    fail 'Контрольная сумма установщика не совпала.'
+  "$work/broray-light" install --sha256 "$binary_sha" ||
+    fail 'Установщик завершился с ошибкой. Посмотрите сообщение выше.'
+  /opt/broray-light/bin/broray-light ready --version @version@ ||
+    fail 'Проверьте журнал /tmp/broray-light/run/daemon.log.'
+  printf '%s\n' 'BROray-Light @version@ установлен. Откройте интерфейс на порту 8080.'
+)

@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"debug/buildinfo"
 	"debug/elf"
+	_ "embed"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -22,6 +23,9 @@ import (
 
 	"github.com/BROadmin/broray-light/internal/lightinstall"
 )
+
+//go:embed entware.sh.in
+var entwareTemplate string
 
 type target struct {
 	platform string
@@ -114,6 +118,22 @@ func build(out, issued, expires string) error {
 		if err := os.WriteFile(filepath.Join(out, output.file), []byte(output.content), 0o644); err != nil {
 			return err
 		}
+	}
+	command := strings.ReplaceAll(entwareTemplate, "@version@", lightinstall.Version)
+	for _, target := range targets {
+		platform := target.platform
+		binaryHash, _, err := digest(filepath.Join(raw, platform, lightinstall.BinaryName))
+		if err != nil {
+			return err
+		}
+		command = strings.NewReplacer("@archive-"+platform+"@", manifest.Archives[platform].SHA256,
+			"@binary-"+platform+"@", binaryHash).Replace(command)
+	}
+	if strings.Contains(command, "@") {
+		return errors.New("unresolved Entware template field")
+	}
+	if err := os.WriteFile(filepath.Join(out, "BROray-Light-"+lightinstall.Version+"-Entware.txt"), []byte(command), 0o644); err != nil {
+		return err
 	}
 	if writeManifest {
 		data, err := json.MarshalIndent(manifest, "", "  ")
@@ -240,7 +260,7 @@ func writePackage(tw *tar.Writer, binary string) error {
 		return err
 	}
 	origin := "BROray-Light " + lightinstall.Version + "\n" +
-		"Selected source from BROadmin/BROray v3.5.10 (92dc010ebad5fd21dff9e625925e9847b3714640).\n" +
+		"Adapted from BROadmin/BROray v3.5.13-r11 (dc50e7dd7405d2c90729dcb2ddf870a4c97a488d) and v3.5.10 (92dc010ebad5fd21dff9e625925e9847b3714640).\n" +
 		"Build toolchain: " + runtime.Version() + ". Xray is a separate distribution.\n"
 	if err := add(tw, "THIRD-PARTY-NOTICES.txt", 0o644, int64(len(origin)), strings.NewReader(origin)); err != nil {
 		return err

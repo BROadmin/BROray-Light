@@ -335,6 +335,49 @@ func exactIn(config configuration, r *receipt) bool {
 	return err == nil && matchesBlock(block, r, false)
 }
 
+// freshProxy accepts only an empty declaration and known initial defaults.
+// Never use this predicate to resume creation or authorize deletion.
+func freshProxy(block configuration) bool {
+	if len(block) < 2 {
+		return false
+	}
+	var security, down bool
+	for _, line := range block[1 : len(block)-1] {
+		switch strings.TrimSpace(line) {
+		case "security-level private", "security-level protected", "security-level public":
+			if security {
+				return false
+			}
+			security = true
+		case "down":
+			if down {
+				return false
+			}
+			down = true
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+func (sn snapshots) checkCreation(r *receipt) error {
+	for _, config := range sn {
+		block, err := extract(config, r.Name)
+		if err != nil {
+			return err
+		}
+		count := references(config, r.Name)
+		if block == nil && count != 0 || block != nil && (count != 1 || !creationBlock(block, r)) {
+			return ErrOwnership
+		}
+	}
+	if !sn.sameOutside(r.Name) {
+		return errUnsaved
+	}
+	return nil
+}
+
 func creationBlock(block configuration, r *receipt) bool {
 	return matchesBlock(block, r, true)
 }

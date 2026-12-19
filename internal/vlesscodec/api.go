@@ -8,6 +8,9 @@
 // and finalmask_validation*.go for validation; xrayconfig.go for rendering.
 // JSON encoding follows internal/compat/json.go. The strict JSON and Xray ID
 // helpers retain the donor's internal/strictjson and internal/xrayid packages.
+// WebSocket heartbeat and Happ fragment handling follow v3.5.13-r11
+// (dc50e7dd7405d2c90729dcb2ddf870a4c97a488d), areas/servers/stream_options.go,
+// areas/servers/happ_metadata.go and internal/xrayimport/server_description.go.
 package vlesscodec
 
 import (

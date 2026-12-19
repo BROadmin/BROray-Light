@@ -18,11 +18,11 @@ import (
 func TestSignedLightManifest(t *testing.T) {
 	now := time.Date(2026, 11, 26, 18, 0, 0, 0, time.UTC)
 	archive := Artifact{
-		URL:       ReleaseBase + "/download/v3.5.11/" + ArchiveName("3.5.11", "arm64"),
+		URL:       ReleaseBase + "/download/v3.5.14/" + ArchiveName("3.5.14", "arm64"),
 		SizeBytes: 123,
 		SHA256:    strings.Repeat("a", 64),
 	}
-	m := Manifest{1, Product, Channel, "3.5.11", now.Add(-time.Hour), now.Add(time.Hour),
+	m := Manifest{1, Product, Channel, "3.5.14", now.Add(-time.Hour), now.Add(time.Hour),
 		map[string]Artifact{"arm64": archive}}
 	pk, sk, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -46,7 +46,7 @@ func TestSignedLightManifest(t *testing.T) {
 	}
 	data, sig := sign(m)
 	info, err := signedManifest(data, sig, k, now, "arm64")
-	if err != nil || !info.Available || info.Version != "3.5.11" || info.Archive != archive {
+	if err != nil || !info.Available || info.Version != "3.5.14" || info.Archive != archive {
 		t.Fatalf("signed Light manifest: %+v, %v", info, err)
 	}
 	for _, candidate := range []struct {
@@ -87,7 +87,7 @@ func TestUnpackLightCandidate(t *testing.T) {
 	}
 	valid := []member{
 		{BinaryName, "test binary", tar.TypeReg},
-		{"VERSION", "3.5.11\n", tar.TypeReg},
+		{"VERSION", "3.5.14\n", tar.TypeReg},
 		{"LICENSE", "license", tar.TypeReg},
 	}
 	makeArchive := func(entries []member) []byte {
@@ -112,7 +112,7 @@ func TestUnpackLightCandidate(t *testing.T) {
 		return out.Bytes()
 	}
 	var binary bytes.Buffer
-	if err := unpackCandidate(bytes.NewReader(makeArchive(valid)), &binary, "3.5.11"); err != nil || binary.String() != "test binary" {
+	if err := unpackCandidate(bytes.NewReader(makeArchive(valid)), &binary, "3.5.14"); err != nil || binary.String() != "test binary" {
 		t.Fatalf("unpack: got %q, %v", &binary, err)
 	}
 	for _, bad := range []member{
@@ -121,7 +121,7 @@ func TestUnpackLightCandidate(t *testing.T) {
 		{BinaryName, "duplicate", tar.TypeReg},
 	} {
 		binary.Reset()
-		if err := unpackCandidate(bytes.NewReader(makeArchive(append(append([]member(nil), valid...), bad))), &binary, "3.5.11"); err == nil {
+		if err := unpackCandidate(bytes.NewReader(makeArchive(append(append([]member(nil), valid...), bad))), &binary, "3.5.14"); err == nil {
 			t.Fatalf("accepted archive member %+v", bad)
 		}
 	}

@@ -2,6 +2,7 @@ package vlesscodec
 
 import (
 	"encoding/json"
+	"strconv"
 	"strings"
 
 	"github.com/BROadmin/broray-light/internal/strictjson"
@@ -106,11 +107,16 @@ func headerToken(s string) bool {
 }
 
 func parseLink(link, id string, source map[string]any) (Record, *ParseError) {
+	original := link
+	link, err := stripHappDescription(link)
+	if err != nil {
+		return nil, err
+	}
 	p, err := parseVless(link)
 	if err != nil {
 		return nil, err
 	}
-	r, err := saveVless(link, id, source, p)
+	r, err := saveVless(original, id, source, p)
 	if err != nil {
 		return nil, err
 	}
@@ -156,6 +162,32 @@ func parseLink(link, id string, source map[string]any) (Record, *ParseError) {
 			return nil, e
 		}
 	}
+	if q.has("heartbeatPeriod") {
+		raw, err := q.value("heartbeatPeriod")
+		if err != nil {
+			return nil, err
+		}
+		period, parseErr := strconv.ParseUint(raw, 10, 32)
+		if parseErr != nil {
+			return nil, die("неправильное поле URI: heartbeatPeriod")
+		}
+		options, _ := r["streamOptions"].(map[string]any)
+		if options == nil {
+			options = map[string]any{}
+			r["streamOptions"] = options
+		}
+		ws, _ := options["wsSettings"].(map[string]any)
+		if ws == nil {
+			ws = map[string]any{}
+			options["wsSettings"] = ws
+		}
+		if existing, ok := ws["heartbeatPeriod"]; ok {
+			if n, valid := freshUnsigned(existing, 32); !valid || n != period {
+				return nil, die("конфликт heartbeatPeriod и streamOptions.wsSettings.heartbeatPeriod")
+			}
+		}
+		ws["heartbeatPeriod"] = json.Number(strconv.FormatUint(period, 10))
+	}
 	if e := validate(r, tempLabel()); e != nil {
 		return nil, e
 	}
@@ -169,6 +201,9 @@ const mlkemMetadataWarning = "support-x25519mlkem768 предназначен д
 
 func auditQuery(q query, r Record) *ParseError {
 	allowed := []string{"streamOptions", "type", "security", "encryption", "flow", "sni", "fp", "pbk", "sid", "spx", "host", "authority", "path", "serviceName", "service_name", "mode", "headerType", "extra", "alpn", "allowInsecure", "insecure", "header", "ech", "pcs", "vcn", "pqv", "fm", "seed", "mtu", "tti", "uplinkCapacity", "downlinkCapacity", "cwndMultiplier", "maxSendingWindow"}
+	if r["network"] == "ws" {
+		allowed = append(allowed, "heartbeatPeriod")
+	}
 	if q.has("extra") && r["network"] != "xhttp" {
 		raw, _ := q.value("extra")
 		if raw != "" && raw != "{}" {

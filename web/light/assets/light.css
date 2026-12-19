@@ -191,6 +191,7 @@ main { padding: 30px 28px 64px; }
 .card-title,
 .server-title { font-size: 17px; line-height: 1.35; }
 .muted { color: var(--muted); }
+.subscription-warning { color: var(--warning); overflow-wrap: anywhere; }
 
 .mono {
   margin-top: 8px;

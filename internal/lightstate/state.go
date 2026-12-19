@@ -153,17 +153,20 @@ func canReplace(entry Entry, source string) bool {
 	return !entry.Manual && slices.Equal(entry.Sources, []string{source})
 }
 
-// legacyVLESSMatches only considers profiles owned by the operation. The
+// legacyLinkMatches only considers profiles owned by the operation. The
 // saved URI can describe options the old parser dropped, whereas the saved
 // config remains the last-known settings until the link is seen again.
-func (s *State) legacyVLESSMatches(source string) map[string][]int {
+func (s *State) legacyLinkMatches(source string) map[string][]int {
 	keys := make(map[string][]int)
 	for i, entry := range s.Servers {
 		profile := entry.Profile
-		if profile.Protocol != "vless" || len(profile.VLESSStream) != 0 || profile.URI == "" || !canReplace(entry, source) {
+		if profile.Protocol != "vless" && profile.Protocol != "trojan" && profile.Protocol != "hysteria2" {
 			continue
 		}
-		if decoded, err := servers.ParseLink(profile.URI); err == nil && decoded.Protocol == "vless" {
+		if profile.URI == "" || !canReplace(entry, source) {
+			continue
+		}
+		if decoded, err := servers.ParseLink(profile.URI); err == nil && decoded.Protocol == profile.Protocol {
 			key := ProfileKey(decoded)
 			if key != ProfileKey(profile) {
 				keys[key] = append(keys[key], i)
@@ -199,11 +202,11 @@ func (s *State) merge(source string, profiles []servers.Server) int {
 	upgraded := make(map[int]bool)
 	for _, profile := range unique {
 		key := ProfileKey(profile)
-		if _, exists := exact[key]; exists || profile.Protocol != "vless" {
+		if _, exists := exact[key]; exists {
 			continue
 		}
 		if legacy == nil {
-			legacy = s.legacyVLESSMatches(source)
+			legacy = s.legacyLinkMatches(source)
 		}
 		if prior := legacy[key]; len(prior) == 1 {
 			index := prior[0]

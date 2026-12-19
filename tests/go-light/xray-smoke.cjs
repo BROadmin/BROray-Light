@@ -79,7 +79,7 @@ async function main() {
   const flags=["--root",root,"--run",run];
   const daemon=child(light,["serve",...flags,"--listen","127.0.0.1:"+webPort,"--socks","127.0.0.1:"+socksPort,"--probe-url",probe]);
   const ready=(serviceOnly=false)=>new Promise((resolve) => execFile(light,[
-    "ready",...flags,"--version","3.5.10",...(serviceOnly ? ["--service-only"] : [])
+    "ready",...flags,"--version","3.5.13",...(serviceOnly ? ["--service-only"] : [])
   ],{timeout:18000}, (err) => resolve(!err)));
   try {
     await eventually(async () => (await fetch("http://127.0.0.1:"+webPort).catch(() => null))?.status===200,"WebUI startup");

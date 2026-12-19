@@ -1,4 +1,12 @@
-# Происхождение BROray-Light 3.5.10
+# Происхождение BROray-Light 3.5.13
+
+Исходный клиент Light 3.5.10 сохранён как основа совместимости. Из [BROray v3.5.13-r11](https://github.com/BROadmin/BROray/tree/dc50e7dd7405d2c90729dcb2ddf870a4c97a488d) адаптированы правила URI из `areas/servers`, проверка частичных ответов из `areas/subscriptions/fetch.go`, выбор исполняемого файла из `modules/xray/staging.go`, проверка доступной памяти из `internal/platform/ram.go` и ограничение разрядности при переводе кибибайтов в байты из `internal/platform/resources.go`. Light сохраняет прежние настройки на диске до явного импорта или успешного обновления источника. Применяется прежняя схема 1.
+
+Порядок явного создания ProxyN и проверки его появления перенесён из `areas/keenetic/actions.go`. Проверки принадлежности, квитанции Light и защита от частичной замены подписок реализованы в клиенте Light.
+
+Light работает со списками ссылок, включая Base64. Профили Xray с несколькими выходами, импорт YAML Mihomo, управление DNS, геоданными и маршрутами полного BROray в эту сборку не входят.
+
+## История основы 3.5.10
 
 26.11.2026 GitHub Releases API вернул BROray `v3.5.10`, `draft=false`, `prerelease=false`, опубликовано 10:53:49 UTC. Сайт проекта указывал Stable r15. `git ls-remote` и локальный detached checkout подтвердили полный SHA `92dc010ebad5fd21dff9e625925e9847b3714640`. Код брали из этого дерева. Номер Light задан независимо от константы `internal/app.Version` в исходном дереве донора, где осталось значение 3.5.9. [GitHub Release](https://github.com/BROadmin/BROray/releases/tag/v3.5.10) · [GitHub Releases API](https://api.github.com/repos/BROadmin/BROray/releases/latest) · [Руководство проекта](https://docs.brovibe.cloud/broray/releases/3.5.10/) · [Дерево донора](https://github.com/BROadmin/BROray/tree/92dc010ebad5fd21dff9e625925e9847b3714640)
 
@@ -36,4 +44,4 @@
 
 В Light 2.0 уже были три страницы, VLESS, подписки, исключения, резервирование, native-вход, управляемый интерфейс и подписанное обновление. Ветка Go сохраняет эти возможности через новые daemon/WebUI и отдельную схему состояния. Конфигурация shell-выпуска переносится по инструкции установки вручную.
 
-Для Xray файлы проверены и отдельно проанализированы командой `go version -m`. Все четыре официальных ELF-среза собраны с `CGO_ENABLED=0`. Для MIPS и MIPSEL ядро использует `hardfloat`, приложение Light — `softfloat`.
+Для Xray файлы проверены и отдельно проанализированы командой `go version -m`. Все четыре официальных ELF-среза собраны с `CGO_ENABLED=0`. В 3.5.10 выбирался файл `xray` с hardfloat. С 3.5.13 для MIPS и MIPSEL из тех же ZIP выбирается `xray_softfloat`.

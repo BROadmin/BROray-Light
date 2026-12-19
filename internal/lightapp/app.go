@@ -38,22 +38,23 @@ type Router interface {
 }
 
 type App struct {
-	mu              sync.Mutex
-	store           lightstate.Store
-	state           lightstate.State
-	runtime         Runtime
-	router          Router
-	root            string
-	run             string
-	socks           string
-	runningID       string
-	runningKey      string
-	runningProfile  servers.Server
-	readyOnce       bool
-	failures        int
-	nextSwitch      time.Time
-	health          string
-	refreshAttempts map[string]time.Time
+	mu                   sync.Mutex
+	store                lightstate.Store
+	state                lightstate.State
+	runtime              Runtime
+	router               Router
+	root                 string
+	run                  string
+	socks                string
+	runningID            string
+	runningKey           string
+	runningProfile       servers.Server
+	readyOnce            bool
+	failures             int
+	nextSwitch           time.Time
+	health               string
+	refreshAttempts      map[string]time.Time
+	subscriptionWarnings map[string]string
 }
 
 func New(root, run, socks string, rt Runtime, router Router) (*App, error) {
@@ -71,7 +72,8 @@ func New(root, run, socks string, rt Runtime, router Router) (*App, error) {
 			return nil, errors.New("selected server is absent or excluded in saved state")
 		}
 	}
-	return &App{store: store, state: st, runtime: rt, router: router, root: root, run: run, socks: socks, refreshAttempts: make(map[string]time.Time)}, nil
+	return &App{store: store, state: st, runtime: rt, router: router, root: root, run: run, socks: socks,
+		refreshAttempts: make(map[string]time.Time), subscriptionWarnings: make(map[string]string)}, nil
 }
 
 func NoFullProduct(root string) error {

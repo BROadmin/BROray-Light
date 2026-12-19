@@ -18,7 +18,10 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/BROadmin/broray-light/internal/lightstate"
+	"github.com/BROadmin/broray-light/internal/platform"
 	"github.com/BROadmin/broray-light/modules/servers"
 )
 
@@ -27,18 +30,19 @@ const maxCoreZIP = 32 << 20
 const maxCoreELF = 72 << 20
 
 type coreAsset struct {
-	file, digest string
-	machine      elf.Machine
-	data         elf.Data
+	file, digest          string
+	machine               elf.Machine
+	data                  elf.Data
+	zipBytes, binaryBytes int64
 }
 
 // XTLS GitHub release asset digests. Also present in the pinned BROray donor.
 var coreAssets = map[string]coreAsset{
-	"arm64":  {"Xray-linux-arm64-v8a.zip", "64ed6858982a7f5eb85d88b811089063bd4f17561f4c8f44e0f1dc8e6f6430be", elf.EM_AARCH64, elf.ELFDATA2LSB},
-	"arm":    {"Xray-linux-arm32-v7a.zip", "19c51e08a6562705fb1cb032a84fd87df21d7e27b194f035be7e754dbe3a97b3", elf.EM_ARM, elf.ELFDATA2LSB},
-	"mipsle": {"Xray-linux-mips32le.zip", "793dc40029283eb9ccead188b05abf0d34b64aab16ad1f6eadd204963a54837b", elf.EM_MIPS, elf.ELFDATA2LSB},
-	"mips":   {"Xray-linux-mips32.zip", "4ceb213ad7cd8c1fc9250bb886e730665cddb9dfe891291b09231a204f8ba6ef", elf.EM_MIPS, elf.ELFDATA2MSB},
-	"amd64":  {"Xray-linux-64.zip", "b651f7e1d9966ee2c1b1ee1bf8b52c72771824d3065dce96bbc8bcc19ed95f82", elf.EM_X86_64, elf.ELFDATA2LSB},
+	"arm64":  {"Xray-linux-arm64-v8a.zip", "64ed6858982a7f5eb85d88b811089063bd4f17561f4c8f44e0f1dc8e6f6430be", elf.EM_AARCH64, elf.ELFDATA2LSB, 15231921, 32964732},
+	"arm":    {"Xray-linux-arm32-v7a.zip", "19c51e08a6562705fb1cb032a84fd87df21d7e27b194f035be7e754dbe3a97b3", elf.EM_ARM, elf.ELFDATA2LSB, 15967355, 34537596},
+	"mipsle": {"Xray-linux-mips32le.zip", "793dc40029283eb9ccead188b05abf0d34b64aab16ad1f6eadd204963a54837b", elf.EM_MIPS, elf.ELFDATA2LSB, 24722238, 34668699},
+	"mips":   {"Xray-linux-mips32.zip", "4ceb213ad7cd8c1fc9250bb886e730665cddb9dfe891291b09231a204f8ba6ef", elf.EM_MIPS, elf.ELFDATA2MSB, 24865673, 34668699},
+	"amd64":  {"Xray-linux-64.zip", "b651f7e1d9966ee2c1b1ee1bf8b52c72771824d3065dce96bbc8bcc19ed95f82", elf.EM_X86_64, elf.ELFDATA2LSB, 16754078, 35434620},
 }
 
 var xrayVersion = regexp.MustCompile(`^Xray ([0-9]+\.[0-9]+\.[0-9]+)\b`)
@@ -62,8 +66,53 @@ func (r *Runtime) CoreVersion(ctx context.Context) (string, error) {
 	return string(match[1]), nil
 }
 
+// BROray v3.5.13-r11 modules/xray/staging.go. Both MIPS ZIPs
+// contain two executables. Match the Light softfloat build.
+func coreMember(arch string) string {
+	if arch == "mips" || arch == "mipsle" {
+		return "xray_softfloat"
+	}
+	return "xray"
+}
+
+// Keep the candidate on the target filesystem for atomic replacement. Only
+// the disposable ZIP may move to RAM. The previous core stays on disk.
+func archiveDirectory(dir, run string, asset coreAsset) (string, error) {
+	var fs unix.Statfs_t
+	if err := unix.Statfs(dir, &fs); err != nil {
+		return "", err
+	}
+	free := int64(fs.Bavail) * int64(fs.Bsize)
+	if uint32(fs.Type) == unix.TMPFS_MAGIC || uint32(fs.Type) == unix.RAMFS_MAGIC {
+		available, err := platform.RAMAvailable(dir)
+		if err != nil || available < asset.binaryBytes+asset.zipBytes+platform.RAMReserve {
+			return "", errors.New("insufficient RAM for Xray on a volatile installation")
+		}
+		return dir, nil
+	}
+	return selectArchiveDirectory(dir, run, asset, free, platform.RAMAvailable)
+}
+
+func selectArchiveDirectory(dir, run string, asset coreAsset, free int64, ramAvailable func(string) (int64, error)) (string, error) {
+	if free < asset.binaryBytes+(1<<20) {
+		return "", errors.New("insufficient space for Xray and its rollback journal")
+	}
+	if free >= asset.binaryBytes+asset.zipBytes+(1<<20) {
+		return dir, nil
+	}
+	available, err := ramAvailable(run)
+	if err != nil || available < asset.zipBytes+platform.RAMReserve {
+		return "", errors.New("insufficient storage and RAM for the Xray archive")
+	}
+	return run, nil
+}
+
 func prepareCore(ctx context.Context, dir, run string, asset coreAsset) (string, error) {
 	const base = "https://github.com/XTLS/Xray-core/releases/download/v" + CoreRelease + "/"
+	archiveDir, err := archiveDirectory(dir, run, asset)
+	if err != nil {
+		return "", err
+	}
 	httpClient := &http.Client{Timeout: 2 * time.Minute, CheckRedirect: func(req *http.Request, history []*http.Request) error {
 		host := req.URL.Host
 		if len(history) > 5 || req.URL.Scheme != "https" || (host != "release-assets.githubusercontent.com" && host != "objects.githubusercontent.com" && (host != "github.com" || !strings.HasPrefix(req.URL.String(), base))) {
@@ -83,15 +132,18 @@ func prepareCore(ctx context.Context, dir, run string, asset coreAsset) (string,
 	if response.StatusCode != http.StatusOK || response.ContentLength > maxCoreZIP {
 		return "", errors.New("Xray archive request failed")
 	}
-	archive, err := os.CreateTemp(run, "core-download-*.zip")
+	archive, err := os.CreateTemp(archiveDir, "core-download-*.zip")
 	if err != nil {
 		return "", err
 	}
-	defer os.Remove(archive.Name())
 	defer archive.Close()
+	// An open, unlinked ZIP cannot be left behind after power loss.
+	if err := os.Remove(archive.Name()); err != nil {
+		return "", err
+	}
 	digest := sha256.New()
-	n, err := io.Copy(io.MultiWriter(archive, digest), io.LimitReader(response.Body, maxCoreZIP+1))
-	if err != nil || n > maxCoreZIP || hex.EncodeToString(digest.Sum(nil)) != asset.digest {
+	n, err := io.Copy(io.MultiWriter(archive, digest), io.LimitReader(response.Body, asset.zipBytes+1))
+	if err != nil || n != asset.zipBytes || hex.EncodeToString(digest.Sum(nil)) != asset.digest {
 		return "", errors.New("Xray archive digest or size mismatch")
 	}
 	reader, err := zip.NewReader(archive, n)
@@ -100,10 +152,10 @@ func prepareCore(ctx context.Context, dir, run string, asset coreAsset) (string,
 	}
 	var core *zip.File
 	for _, member := range reader.File {
-		if member.Name != "xray" {
+		if member.Name != coreMember(runtime.GOARCH) {
 			continue
 		}
-		if core != nil || !member.Mode().IsRegular() || member.UncompressedSize64 > maxCoreELF {
+		if core != nil || !member.Mode().IsRegular() || member.UncompressedSize64 != uint64(asset.binaryBytes) || member.UncompressedSize64 > maxCoreELF {
 			return "", errors.New("invalid Xray member")
 		}
 		core = member
@@ -241,7 +293,7 @@ func (r *Runtime) RecoverCore() error {
 	return dir.Sync()
 }
 
-// InstallCore stages an upstream archive in RAM, verifies the candidate and
+// InstallCore stages an upstream archive on disk or in RAM, verifies the candidate and
 // keeps the previous inode until the caller confirms the active connection.
 func (r *Runtime) InstallCore(ctx context.Context, selected *servers.Server, restart func(context.Context) error) error {
 	asset, ok := coreAssets[runtime.GOARCH]

@@ -18,7 +18,7 @@ class InstallArchitecture(unittest.TestCase):
     def setUpClass(cls):
         guide = GUIDE.read_text(encoding="utf-8")
         start = guide.index("  arches=$(opkg print-architecture)")
-        end = guide.index("  work=$(mktemp", start)
+        end = guide.index("  name=broray-light-", start)
         cls.script = (
             'set -eu\n'
             'fail() { exit 1; }\n'

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/netip"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -143,24 +144,48 @@ func (c *Client) Ensure(ctx context.Context, socksAddress string) error {
 }
 
 func (c *Client) create(ctx context.Context, sn snapshots, r *receipt) error {
+	// Recheck after persisting the intent. A receipt alone never proves
+	// ownership of an interface that appeared while we were writing it.
+	current, err := c.capture(ctx)
+	if err != nil {
+		return err
+	}
+	if !slices.Equal(sn[0], current[0]) || !slices.Equal(sn[1], current[1]) {
+		return ErrOwnership
+	}
+	if err := sn.checkCreation(r); err != nil {
+		return err
+	}
 	if sn.exact(r) {
 		return c.commit(r)
 	}
-	for _, config := range sn {
-		block, err := extract(config, r.Name)
+	if exactIn(sn[0], r) {
+		return c.confirmAndSave(ctx, r, sn[1])
+	}
+	base := "interface " + r.Name
+	if references(sn[0], r.Name) == 0 {
+		if references(sn[1], r.Name) != 0 {
+			return ErrOwnership
+		}
+		if err := c.mutate(ctx, base); err != nil {
+			return err
+		}
+		created, err := c.capture(ctx)
 		if err != nil {
 			return err
 		}
-		if block != nil && !creationBlock(block, r) || block == nil && references(config, r.Name) != 0 {
+		// Only this call can mark a just-created default block. An unmarked
+		// block found on retry must be left alone, even after a crash.
+		block, err := extract(created[0], r.Name)
+		if err != nil || !freshProxy(block) || references(created[0], r.Name) != 1 ||
+			!slices.Equal(without(created[0], r.Name), sn[0]) || !slices.Equal(created[1], sn[1]) {
 			return ErrOwnership
 		}
+		if err := c.mutate(ctx, base+" description "+r.Description); err != nil {
+			return err
+		}
 	}
-	if !sn.sameOutside(r.Name) {
-		return errUnsaved
-	}
-	base := "interface " + r.Name
 	commands := []string{
-		base + " description " + r.Description,
 		base + " proxy protocol socks5",
 		upstreamCommand(r.Name, r.Endpoint),
 		base + " proxy connect",
@@ -168,11 +193,22 @@ func (c *Client) create(ctx context.Context, sn snapshots, r *receipt) error {
 		base + " up",
 	}
 	for _, command := range commands {
+		// Verify the marker after description and between successive writes.
+		current, err := c.capture(ctx)
+		if err != nil {
+			return err
+		}
+		if err := current.checkCreation(r); err != nil {
+			return err
+		}
+		if references(current[0], r.Name) != 1 || !slices.Equal(current[1], sn[1]) {
+			return ErrOwnership
+		}
 		if err := c.mutate(ctx, command); err != nil {
 			return err
 		}
 	}
-	return c.confirmAndSave(ctx, r)
+	return c.confirmAndSave(ctx, r, sn[1])
 }
 
 func (c *Client) changeEndpoint(ctx context.Context, sn snapshots, r *receipt) error {
@@ -195,14 +231,14 @@ func (c *Client) changeEndpoint(ctx context.Context, sn snapshots, r *receipt) e
 	if err := c.mutate(ctx, "interface "+r.Name+" proxy connect"); err != nil {
 		return err
 	}
-	return c.confirmAndSave(ctx, &target)
+	return c.confirmAndSave(ctx, &target, sn[1])
 }
 
 func upstreamCommand(name string, endpoint netip.AddrPort) string {
 	return "interface " + name + " proxy upstream " + endpoint.Addr().String() + " " + strconv.Itoa(int(endpoint.Port()))
 }
 
-func (c *Client) confirmAndSave(ctx context.Context, target *receipt) error {
+func (c *Client) confirmAndSave(ctx context.Context, target *receipt, startup configuration) error {
 	if err := c.wait(ctx); err != nil {
 		return err
 	}
@@ -215,12 +251,11 @@ func (c *Client) confirmAndSave(ctx context.Context, target *receipt) error {
 	}
 	// The startup image must be unchanged or already exactly ours. Otherwise
 	// an outside edit of the same interface would be lost on save.
-	startup, err := extract(before[1], target.Name)
-	if err != nil {
-		return err
-	}
 	if target.Phase == creating {
-		if startup != nil && !creationBlock(startup, target) || startup == nil && references(before[1], target.Name) != 0 {
+		if err := before.checkCreation(target); err != nil {
+			return err
+		}
+		if !slices.Equal(before[1], startup) {
 			return ErrOwnership
 		}
 	} else {
@@ -232,17 +267,43 @@ func (c *Client) confirmAndSave(ctx context.Context, target *receipt) error {
 			return ErrOwnership
 		}
 	}
+	if err := c.saveInterface(ctx, before); err != nil {
+		return err
+	}
+	return c.commit(target)
+}
+
+// Keenetic can acknowledge a save several seconds before startup-config
+// reflects it. Wait only while both snapshots are exactly as expected.
+// Never issue a second save or accept a concurrent edit as our own.
+func (c *Client) saveInterface(ctx context.Context, before snapshots) error {
 	if err := c.mutate(ctx, "system configuration save"); err != nil {
 		return err
 	}
-	after, err := c.capture(ctx)
-	if err != nil {
-		return err
+	for attempt := 0; attempt < 3; attempt++ {
+		if attempt > 0 {
+			if err := c.wait(ctx); err != nil {
+				return err
+			}
+		}
+		after, err := c.capture(ctx)
+		if err != nil {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if !slices.Equal(after[0], before[0]) {
+			return ErrOwnership
+		}
+		if slices.Equal(after[1], before[0]) {
+			return nil
+		}
+		if !slices.Equal(after[1], before[1]) {
+			return ErrOwnership
+		}
 	}
-	if !after.exact(target) {
-		return ErrOwnership
-	}
-	return c.commit(target)
+	return errPending
 }
 
 func (c *Client) commit(r *receipt) error {
@@ -279,7 +340,7 @@ func (c *Client) Ready(ctx context.Context, socksAddress string) error {
 	if err != nil {
 		return err
 	}
-	v := fields(reply)
+	v := interfaceFields(reply)
 	if v["type"] != "Proxy" || v["link"] != "up" || v["state"] != "up" ||
 		v["connected"] != "yes" || v["description"] != r.Description {
 		return ErrNotReady
@@ -302,6 +363,27 @@ func (c *Client) Cleanup(ctx context.Context) error {
 	sn, err := c.capture(ctx)
 	if err != nil {
 		return err
+	}
+	// A cancelled, unsaved creation can be rolled back only with our
+	// marker and no references. Never save a partial configuration.
+	if r.Phase == creating && references(sn[1], r.Name) == 0 && references(sn[0], r.Name) != 0 {
+		if err := sn.checkCreation(r); err != nil {
+			return err
+		}
+		if err := c.mutate(ctx, "no interface "+r.Name); err != nil {
+			return err
+		}
+		if err := c.wait(ctx); err != nil {
+			return err
+		}
+		after, err := c.capture(ctx)
+		if err != nil {
+			return err
+		}
+		if !slices.Equal(after[0], sn[1]) || !slices.Equal(after[1], sn[1]) {
+			return ErrOwnership
+		}
+		return c.remove()
 	}
 	var present [2]bool
 	for i, config := range sn {
@@ -340,7 +422,7 @@ func (c *Client) Cleanup(ctx context.Context) error {
 	if present, err := cleanupSafe(sn[1], r); err != nil {
 		return err
 	} else if present {
-		if err := c.mutate(ctx, "system configuration save"); err != nil {
+		if err := c.saveInterface(ctx, sn); err != nil {
 			return err
 		}
 	}
@@ -372,7 +454,7 @@ func (c *Client) mutate(ctx context.Context, command string) error {
 		return err
 	}
 	reply = strings.ToLower(reply)
-	if strings.Contains(reply, "error") || strings.Contains(reply, "failed") {
+	if strings.Contains(reply, "error") || strings.Contains(reply, "failed") || strings.Contains(reply, "already exists") {
 		return errors.New("Keenetic отклонил изменение интерфейса")
 	}
 	return nil
@@ -405,6 +487,31 @@ func (b *boundedBuffer) Write(data []byte) (int, error) {
 	}
 	_, _ = b.buffer.Write(data)
 	return size, nil
+}
+
+// Keenetic aligns the colons of each section. summary.layer.link is a
+// separate state ("running"), not a duplicate of the interface link ("up").
+// Keep duplicate detection for all fields outside that nested section.
+func interfaceFields(reply string) map[string]string {
+	var flat strings.Builder
+	summary := -1
+	for line := range strings.SplitSeq(reply, "\n") {
+		column := strings.IndexByte(line, ':')
+		if column < 0 {
+			continue
+		}
+		if summary >= 0 && column > summary {
+			continue
+		}
+		summary = -1
+		if strings.TrimSpace(line) == "summary:" {
+			summary = column
+			continue
+		}
+		flat.WriteString(line)
+		flat.WriteByte('\n')
+	}
+	return fields(flat.String())
 }
 
 func fields(reply string) map[string]string {

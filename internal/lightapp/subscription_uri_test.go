@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestSubscriptionURIHTTPSVLESS(t *testing.T) {
@@ -33,6 +34,9 @@ func TestSubscriptionURIHTTPSVLESS(t *testing.T) {
 			return
 		}
 		current := response.Load()
+		if current.body == "[]" {
+			w.Header().Set("Content-Range", "bytes 0-1/500")
+		}
 		w.WriteHeader(current.status)
 		_, _ = io.WriteString(w, current.body)
 	}))
@@ -129,6 +133,8 @@ func TestSubscriptionURIHTTPSVLESS(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tc := range []reply{
+		{status: http.StatusOK, body: "[]"},
+		{status: http.StatusPartialContent, body: raw},
 		{status: http.StatusServiceUnavailable, body: "unavailable"},
 		{status: http.StatusOK, body: raw + "\ninvalid-feed-line"},
 	} {
@@ -151,8 +157,8 @@ func TestSubscriptionURIHTTPSVLESS(t *testing.T) {
 		saved.Active != "" || runtime.Running() || runtime.stops != 1 {
 		t.Fatalf("removing the sole subscription did not withdraw the active profile: %v", err)
 	}
-	if got := requests.Load(); got != 7 {
-		t.Fatalf("subscription URI received %d HTTPS requests, want 7", got)
+	if got := requests.Load(); got != 9 {
+		t.Fatalf("subscription URI received %d HTTPS requests, want 9", got)
 	}
 }
 
@@ -171,5 +177,26 @@ func TestParseProfilesEncodedEmptySubscription(t *testing.T) {
 		if _, err := parseProfiles([]byte(encoded), true); err == nil {
 			t.Fatal("invalid encoded feed was accepted as an authoritative empty snapshot")
 		}
+	}
+}
+
+func TestSubscriptionClockRollback(t *testing.T) {
+	a, _, _ := newTestApp(t)
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		http.Error(w, "unavailable", http.StatusServiceUnavailable)
+	}))
+	defer server.Close()
+	if err := a.setSubscription(t.Context(), "", "test", server.URL, 30, false); err != nil {
+		t.Fatal(err)
+	}
+	s := &a.state.Subscriptions[0]
+	future := time.Now().Add(time.Hour)
+	s.RefreshedAt, a.refreshAttempts[s.ID] = future, future
+	a.refreshDue(t.Context())
+	a.refreshDue(t.Context())
+	if calls.Load() != 1 || !s.RefreshedAt.Equal(future) {
+		t.Fatal("future timestamps must allow one attempt without losing the last success or bypassing the retry delay")
 	}
 }

@@ -26,7 +26,7 @@ async function run() {
   const port = await loopbackPort();
   const address = "127.0.0.1:" + port;
   const base = "http://" + address;
-  assert.match(execFileSync(binary, ["version"], {encoding:"utf8"}), /^BROray-Light 3\.5\.10\s*$/);
+  assert.match(execFileSync(binary, ["version"], {encoding:"utf8"}), /^BROray-Light 3\.5\.13\s*$/);
   const daemon = spawn(binary, ["serve", ...flags, "--listen", address], {stdio:["ignore","ignore","pipe"]});
   const exit = new Promise((resolve, reject) => { daemon.once("exit", resolve); daemon.once("error", reject); });
   let logs = "";
@@ -38,7 +38,7 @@ async function run() {
       if (!status) await delay(50);
     }
     assert.equal(status?.status, 200, logs);
-    execFileSync(binary, ["ready", ...flags, "--version", "3.5.10"]);
+    execFileSync(binary, ["ready", ...flags, "--version", "3.5.13"]);
     assert.throws(() => execFileSync(binary, ["ready", ...flags, "--version", "3.5.9"], {stdio:"pipe"}));
     const sock = await stat(path.join(runtime, "control.sock"));
     assert.equal(sock.mode & 0o777, 0o600);
@@ -74,7 +74,7 @@ async function run() {
     assert.equal(creds.status,401);
     assert.equal(creds.headers.get("set-cookie"),null);
     await mkdir(path.join(dir,"broray"));
-    assert.throws(() => execFileSync(binary, ["ready", ...flags, "--version", "3.5.10"], {stdio:"pipe"}));
+    assert.throws(() => execFileSync(binary, ["ready", ...flags, "--version", "3.5.13"], {stdio:"pipe"}));
     assert.throws(() => execFileSync(binary, ["serve", ...flags, "--listen", address], {stdio:"pipe"}));
   } finally {
     daemon.kill("SIGTERM");

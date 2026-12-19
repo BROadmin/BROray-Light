@@ -1,0 +1,83 @@
+// Run inside a clean checkout of v3.5.10 as internal/lightinstall/upgrade3513_test.go.
+package lightinstall
+
+import (
+	"bytes"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"golang.org/x/crypto/blake2b"
+)
+
+func TestLight3513ReleaseOn3510(t *testing.T) {
+	if Version != "3.5.10" {
+		t.Fatal(Version)
+	}
+	dir := os.Getenv("LIGHT_ARTIFACTS")
+	data, err := os.ReadFile(filepath.Join(dir, ManifestName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m Manifest
+	if err := json.Unmarshal(data, &m); err != nil {
+		t.Fatal(err)
+	}
+	if m.Version != "3.5.13" || len(m.Archives) != 4 {
+		t.Fatal(m)
+	}
+	pk, sk, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var id = []byte{1, 2, 3, 4, 5, 6, 7, 8}
+	k := base64.StdEncoding.EncodeToString(append(append([]byte("Ed"), id...), pk...))
+	sign := func(data []byte) ([]byte, []byte) {
+
+		if err != nil {
+			t.Fatal(err)
+		}
+		hash := blake2b.Sum512(data)
+		sig := ed25519.Sign(sk, hash[:])
+		packet := append(append([]byte("ED"), id...), sig...)
+		comment := "release test"
+		global := ed25519.Sign(sk, append(append([]byte(nil), sig...), comment...))
+		detached := "untrusted comment: test\n" + base64.StdEncoding.EncodeToString(packet) +
+			"\ntrusted comment: " + comment + "\n" + base64.StdEncoding.EncodeToString(global) + "\n"
+		return data, []byte(detached)
+	}
+	_, sig := sign(data)
+	for _, platform := range []string{"arm64", "armv7", "mipsel", "mips"} {
+		t.Run(platform, func(t *testing.T) {
+			info, err := signedManifest(data, sig, k, time.Now(), platform)
+			if err != nil || !info.Available || info.Version != m.Version {
+				t.Fatalf("%+v %v", info, err)
+			}
+			if _, err := signedManifest(data, sig, stableKey, time.Now(), platform); err == nil {
+				t.Fatal("temporary key unexpectedly accepted as stable")
+			}
+			raw, err := os.ReadFile(filepath.Join(dir, ArchiveName(m.Version, platform)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if int64(len(raw)) != info.Archive.SizeBytes || fmt.Sprintf("%x", sha256.Sum256(raw)) != info.Archive.SHA256 {
+				t.Fatal("archive mismatch")
+			}
+			var out bytes.Buffer
+			if err := unpackCandidate(bytes.NewReader(raw), &out, info.Version); err != nil {
+				t.Fatal(err)
+			}
+			bin, err := os.ReadFile(filepath.Join(dir, "binaries", platform, BinaryName))
+			if err != nil || !bytes.Equal(bin, out.Bytes()) {
+				t.Fatal("binary mismatch")
+			}
+		})
+	}
+}

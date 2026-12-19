@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"net"
 	"net/http"
 	"strings"
@@ -30,15 +31,16 @@ type serverView struct {
 }
 
 type stateView struct {
-	Version         string                    `json:"version"`
-	Active          string                    `json:"active"`
-	Running         bool                      `json:"running"`
-	Health          string                    `json:"health"`
-	ManageInterface bool                      `json:"manageInterface"`
-	CleanupPending  bool                      `json:"cleanupPending"`
-	Failover        lightstate.Failover       `json:"failover"`
-	Servers         []serverView              `json:"servers"`
-	Subscriptions   []lightstate.Subscription `json:"subscriptions"`
+	Version              string                    `json:"version"`
+	Active               string                    `json:"active"`
+	Running              bool                      `json:"running"`
+	Health               string                    `json:"health"`
+	ManageInterface      bool                      `json:"manageInterface"`
+	CleanupPending       bool                      `json:"cleanupPending"`
+	Failover             lightstate.Failover       `json:"failover"`
+	Servers              []serverView              `json:"servers"`
+	SubscriptionWarnings map[string]string         `json:"subscriptionWarnings,omitempty"`
+	Subscriptions        []lightstate.Subscription `json:"subscriptions"`
 }
 
 func (a *App) view() stateView {
@@ -48,7 +50,8 @@ func (a *App) view() stateView {
 		Version: Version, Active: a.state.Active, Running: a.runtime.Running(), Health: a.health,
 		ManageInterface: a.state.ManageInterface, CleanupPending: a.state.InterfaceCleanupPending,
 		Failover: a.state.Failover, Servers: make([]serverView, 0, len(a.state.Servers)),
-		Subscriptions: a.state.Clone().Subscriptions,
+		Subscriptions:        a.state.Clone().Subscriptions,
+		SubscriptionWarnings: maps.Clone(a.subscriptionWarnings),
 	}
 	for _, entry := range a.state.Servers {
 		active := entry.Profile.ID == a.state.Active
@@ -106,7 +109,7 @@ func (a *App) action(w http.ResponseWriter, r *http.Request) (any, error) {
 	ctx := r.Context()
 	switch input.Kind {
 	case "subscription-refresh":
-		return nil, a.refresh(ctx, input.ID)
+		return a.refreshSubscription(ctx, input.ID, true)
 	case "update-check":
 		return lightinstall.Check(ctx)
 	}

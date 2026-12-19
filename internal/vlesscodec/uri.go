@@ -1,8 +1,41 @@
 package vlesscodec
 
 import (
+	"encoding/base64"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
+
+// Happ puts presentation metadata after the name. Light retains the original
+// URI, but uses only the name in the list and keeps metadata out of Xray.
+func stripHappDescription(link string) (string, *ParseError) {
+	body, fragment, found := splitFirst(link, '#')
+	if !found {
+		return link, nil
+	}
+	name, raw, _ := splitFirst(fragment, '?')
+	q := query(raw)
+	if !q.has("serverDescription") {
+		return link, nil
+	}
+	encoded, err := q.value("serverDescription")
+	if err != nil {
+		return "", err
+	}
+	const maxRunes = 4096
+	if len(encoded) > base64.StdEncoding.EncodedLen(maxRunes*utf8.UTFMax) {
+		return "", die("неправильное поле URI: serverDescription")
+	}
+	for _, enc := range []*base64.Encoding{base64.StdEncoding, base64.RawStdEncoding, base64.URLEncoding, base64.RawURLEncoding} {
+		decoded, err := enc.Strict().DecodeString(encoded)
+		if err == nil && utf8.Valid(decoded) && utf8.RuneCount(decoded) <= maxRunes &&
+			strings.IndexFunc(string(decoded), unicode.IsControl) < 0 {
+			return body + "#" + name, nil
+		}
+	}
+	return "", die("неправильное поле URI: serverDescription")
+}
 
 // ParseError is a share-link rejection. Lines are the stderr lines 3.x
 // printed (each "Ошибка: …"); a silent 3.x failure has no lines.

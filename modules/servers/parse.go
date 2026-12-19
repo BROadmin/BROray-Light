@@ -182,12 +182,23 @@ func parseTrojan(link string) (Server, error) {
 	if s.Password == "" {
 		return Server{}, fmt.Errorf("%w: password", ErrInvalid)
 	}
-	v := u.Query()
+	v, err := url.ParseQuery(u.RawQuery)
+	if err != nil {
+		return Server{}, ErrInvalid
+	}
 	if v.Get("security") == "" {
 		v.Set("security", "tls")
 	}
 	if err := parseStream(&s, v, "raw"); err != nil {
 		return Server{}, err
+	}
+	if v.Has("heartbeatPeriod") {
+		period, err := strconv.ParseUint(v.Get("heartbeatPeriod"), 10, 32)
+		if s.Network != "ws" || len(v["heartbeatPeriod"]) != 1 || err != nil {
+			return Server{}, fmt.Errorf("%w: heartbeatPeriod", ErrInvalid)
+		}
+		value := uint32(period)
+		s.Transport.HeartbeatPeriod = &value
 	}
 	s.Name = fragmentName(u, s.Address+":"+strconv.Itoa(s.Port))
 	return s, nil
@@ -317,7 +328,7 @@ func parseShadowsocks(link string) (Server, error) {
 }
 
 func parseHysteria2(link string) (Server, error) {
-	u, err := url.Parse(link)
+	u, ports, err := hysteriaURL(link)
 	if err != nil || u.User == nil {
 		return Server{}, ErrInvalid
 	}
@@ -333,7 +344,10 @@ func parseHysteria2(link string) (Server, error) {
 	if s.Auth == "" {
 		return Server{}, fmt.Errorf("%w: hysteria2 auth", ErrInvalid)
 	}
-	v := u.Query()
+	v, err := url.ParseQuery(u.RawQuery)
+	if err != nil {
+		return Server{}, ErrInvalid
+	}
 	switch strings.ToLower(q(v, "insecure", "allowInsecure")) {
 	case "", "0", "false":
 	default:
@@ -353,7 +367,9 @@ func parseHysteria2(link string) (Server, error) {
 	if s.Hysteria.Obfs != "" && s.Hysteria.ObfsPassword == "" {
 		return Server{}, fmt.Errorf("%w: obfs-password", ErrInvalid)
 	}
-	s.Hysteria.Ports = q(v, "mport", "ports")
+	if err := parseHysteriaOptions(&s, v, ports); err != nil {
+		return Server{}, err
+	}
 	s.Transport.Path, s.Transport.Mode, s.Transport.HeaderType = "/", "auto", "none"
 	s.Name = fragmentName(u, s.Address+":"+strconv.Itoa(s.Port))
 	return s, nil

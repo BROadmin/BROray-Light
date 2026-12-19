@@ -46,17 +46,20 @@ type Server struct {
 		SpiderX     string `json:"spiderX"`
 	} `json:"reality"`
 	Transport struct {
-		Host        string          `json:"host"`
-		Path        string          `json:"path"`
-		ServiceName string          `json:"serviceName"`
-		Mode        string          `json:"mode"`
-		HeaderType  string          `json:"headerType"`
-		Extra       json.RawMessage `json:"extra,omitempty"`
+		Host            string          `json:"host"`
+		Path            string          `json:"path"`
+		ServiceName     string          `json:"serviceName"`
+		Mode            string          `json:"mode"`
+		HeaderType      string          `json:"headerType"`
+		Extra           json.RawMessage `json:"extra,omitempty"`
+		HeartbeatPeriod *uint32         `json:"heartbeatPeriod,omitempty"`
 	} `json:"transport"`
 	Hysteria struct {
-		Obfs         string `json:"obfs,omitempty"`
-		ObfsPassword string `json:"obfsPassword,omitempty"`
-		Ports        string `json:"ports,omitempty"`
+		Obfs            string `json:"obfs,omitempty"`
+		ObfsPassword    string `json:"obfsPassword,omitempty"`
+		Ports           string `json:"ports,omitempty"`
+		PortHopInterval int    `json:"portHopInterval,omitempty"`
+		GeckoPacketSize string `json:"geckoPacketSize,omitempty"`
 	} `json:"hysteria,omitempty"`
 	Auth      string `json:"auth,omitempty"` // hysteria2 password
 	CreatedAt string `json:"createdAt,omitempty"`

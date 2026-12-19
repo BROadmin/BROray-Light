@@ -300,6 +300,7 @@ function subscriptionSave(data, subscription, minutes, message) {
 
 function subscriptionCard(subscription) {
   const name = subscription.name || subscription.id;
+  const warning = state.subscriptionWarnings?.[subscription.id];
   const enabled = subscription.refreshMinutes > 0;
   const refreshed = !subscription.refreshedAt.startsWith("0001-");
   const nextUpdate = new Date(Date.parse(subscription.refreshedAt) + subscription.refreshMinutes * 60000);
@@ -321,12 +322,13 @@ function subscriptionCard(subscription) {
     node("div", {class: "subscription-heading"}, node("strong", {class: "card-title"}, name)),
     node("div", {class: "muted subscription-meta"}, refreshed ?
       "Обновлена: " + new Date(subscription.refreshedAt).toLocaleString("ru") : "Ещё не обновлялась"),
+    warning ? node("div", {class: "subscription-warning", role: "status"}, warning) : "",
     settings,
     node("details", {}, node("summary", {}, "Настройки подписки"),
       form((data) => subscriptionSave(data, subscription, subscription.refreshMinutes, "Подписка сохранена"),
         subscriptionFields(subscription), actions(submit("Сохранить")))),
     node("div", {class: "row actions subscription-actions"},
-      button("Обновить", () => action({kind: "subscription-refresh", id: subscription.id}, "Подписка обновлена")),
+      button("Обновить", () => action({kind: "subscription-refresh", id: subscription.id}, warning => warning || "Подписка обновлена")),
       button("Удалить", () => confirm("Удалить подписку «" + name + "»?") ?
         action({kind: "subscription-delete", id: subscription.id}, "Подписка удалена") : "", {class: "danger-button"})));
 }

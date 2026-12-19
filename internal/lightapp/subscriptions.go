@@ -26,41 +26,89 @@ func trimSubscriptionBody(data []byte) []byte {
 	return bytes.TrimSpace(bytes.TrimPrefix(bytes.TrimSpace(data), []byte{0xef, 0xbb, 0xbf}))
 }
 
+type skippedLines struct {
+	count    int
+	examples []string
+}
+
+func (s *skippedLines) add(line int, err error) {
+	s.count++
+	if len(s.examples) == 8 {
+		return
+	}
+	// Parser errors can contain credentials. Only expose fixed categories.
+	reason := "некорректная ссылка или параметры"
+	if errors.Is(err, servers.ErrUnsupported) {
+		reason = "неподдерживаемый протокол"
+	}
+	s.examples = append(s.examples, fmt.Sprintf("строка %d — %s", line, reason))
+}
+
+func (s skippedLines) summary(valid int) string {
+	msg := fmt.Sprintf("Корректных записей %d из %d. Пропущено %d. %s", valid, valid+s.count, s.count, strings.Join(s.examples, ". "))
+	if n := s.count - len(s.examples); n > 0 {
+		msg += fmt.Sprintf(". Других ошибок %d", n)
+	}
+	return msg + "."
+}
+
 func parseProfiles(data []byte, allowEmpty bool) ([]servers.Server, error) {
-	data = trimSubscriptionBody(data)
-	if len(data) == 0 || len(data) > importLimit || !utf8.Valid(data) {
-		return nil, errors.New("empty, too large or invalid UTF-8 server list")
+	return parseList(data, allowEmpty, nil)
+}
+
+func parseList(data []byte, allowEmpty bool, skipped *skippedLines) ([]servers.Server, error) {
+	if len(data) > importLimit {
+		return nil, errors.New("server list exceeds size limit")
+	}
+	// Preserve physical line numbers, including leading blank lines.
+	data = bytes.TrimPrefix(data, []byte{0xef, 0xbb, 0xbf})
+	if len(data) == 0 || !utf8.Valid(data) {
+		return nil, errors.New("empty or invalid UTF-8 server list")
 	}
 	if !bytes.Contains(data, []byte("://")) {
 		base := strings.Join(strings.Fields(string(data)), "")
 		for _, decoder := range []*base64.Encoding{base64.StdEncoding, base64.RawStdEncoding, base64.URLEncoding, base64.RawURLEncoding} {
 			decoded, err := decoder.DecodeString(base)
-			decoded = trimSubscriptionBody(decoded)
-			if err == nil && utf8.Valid(decoded) && (bytes.Contains(decoded, []byte("://")) || allowEmpty && bytes.Equal(decoded, []byte("[]"))) {
+			decoded = bytes.TrimPrefix(decoded, []byte{0xef, 0xbb, 0xbf})
+			if err == nil && utf8.Valid(decoded) && (bytes.Contains(decoded, []byte("://")) || allowEmpty && bytes.Equal(trimSubscriptionBody(decoded), []byte("[]"))) {
 				data = decoded
 				break
 			}
 		}
 	}
-	if allowEmpty && bytes.Equal(data, []byte("[]")) {
+	if allowEmpty && bytes.Equal(trimSubscriptionBody(data), []byte("[]")) {
 		return nil, nil
 	}
 	var profiles []servers.Server
-	for i, line := range strings.Split(string(data), "\n") {
+	var i, entries int
+	for line := range strings.SplitSeq(string(data), "\n") {
+		i++
+		line = strings.TrimPrefix(strings.TrimSpace(line), "\ufeff")
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
+		entries++
+		if entries > 2048 {
+			return nil, errors.New("server list exceeds 2048 entries")
+		}
+		if len(line) > 64<<10 || len(line) > 8192 && !strings.EqualFold(line[:8], "vless://") {
+			return nil, fmt.Errorf("server link too long on line %d", i)
+		}
 		profile, err := servers.ParseLink(line)
 		if err != nil {
-			return nil, fmt.Errorf("invalid or unsupported server on line %d", i+1)
-		}
-		if len(profiles) == 2048 {
-			return nil, errors.New("server list exceeds 2048 entries")
+			if skipped == nil {
+				return nil, fmt.Errorf("invalid or unsupported server on line %d", i)
+			}
+			skipped.add(i, err)
+			continue
 		}
 		profiles = append(profiles, profile)
 	}
 	if len(profiles) == 0 {
+		if skipped != nil && skipped.count > 0 {
+			return nil, errors.New("Импорт отменён. " + skipped.summary(0))
+		}
 		return nil, errors.New("server list contains no valid nodes")
 	}
 	return profiles, nil
@@ -94,7 +142,7 @@ var subscriptionHTTP = &http.Client{
 	},
 }
 
-func fetchProfiles(ctx context.Context, raw string) ([]servers.Server, error) {
+func fetchProfiles(ctx context.Context, raw string, skipped *skippedLines) ([]servers.Server, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, raw, nil)
 	if err != nil {
 		return nil, errors.New("subscription URL rejected")
@@ -105,6 +153,11 @@ func fetchProfiles(ctx context.Context, raw string) ([]servers.Server, error) {
 		return nil, errors.New("subscription download failed")
 	}
 	defer response.Body.Close()
+	// Even a 200 response may contain a byte range that looks like a
+	// valid smaller subscription. It must not retire the other nodes.
+	if response.StatusCode == http.StatusPartialContent || len(response.Header.Values("Content-Range")) != 0 {
+		return nil, errors.New("subscription returned partial data")
+	}
 	if response.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("subscription returned HTTP %d", response.StatusCode)
 	}
@@ -112,46 +165,78 @@ func fetchProfiles(ctx context.Context, raw string) ([]servers.Server, error) {
 	if err != nil || len(data) > importLimit {
 		return nil, errors.New("subscription is unreadable or too large")
 	}
-	return parseProfiles(data, true)
+	return parseList(data, true, skipped)
 }
 
 func (a *App) refresh(ctx context.Context, id string) error {
+	_, err := a.refreshSubscription(ctx, id, false)
+	return err
+}
+
+func (a *App) refreshSubscription(ctx context.Context, id string, manual bool) (string, error) {
 	a.mu.Lock()
 	i := a.state.FindSubscription(id)
 	if i < 0 {
 		a.mu.Unlock()
-		return errors.New("unknown subscription")
+		return "", errors.New("unknown subscription")
 	}
 	original := a.state.Subscriptions[i]
 	a.mu.Unlock()
 
-	profiles, err := fetchProfiles(ctx, original.URL)
+	var skipped skippedLines
+	profiles, err := fetchProfiles(ctx, original.URL, &skipped)
 	if err != nil {
-		return err
+		return "", err
 	}
 
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if ctx.Err() != nil {
-		return ctx.Err()
+		return "", ctx.Err()
 	}
 	if err := NoFullProduct(a.root); err != nil {
-		return err
+		return "", err
 	}
 	if lightinstall.Pending(a.root) {
-		return errors.New("installation is awaiting confirmation")
+		return "", errors.New("installation is awaiting confirmation")
 	}
 	next := a.state.Clone()
 	i = next.FindSubscription(id)
 	if i < 0 || next.Subscriptions[i] != original {
-		return errors.New("subscription changed while downloading; refresh it again")
+		return "", errors.New("subscription changed while downloading; refresh it again")
+	}
+	var warning string
+	if skipped.count != 0 {
+		// Editing a URL resets RefreshedAt but retains the previous nodes.
+		existing := !original.RefreshedAt.IsZero() || slices.ContainsFunc(next.Servers, func(entry lightstate.Entry) bool {
+			return slices.Contains(entry.Sources, id)
+		})
+		warning = skipped.summary(len(profiles))
+		if existing || !manual {
+			if existing {
+				warning = "Каталог сохранён без изменений. " + warning
+			} else {
+				warning = "Нажмите «Обновить», чтобы импортировать корректные записи. " + warning
+			}
+			a.subscriptionWarnings[id] = warning
+			return "", errors.New(warning)
+		}
+		warning = "Подписка импортирована частично. " + warning
 	}
 	next.Subscriptions[i].RefreshedAt = time.Now().UTC()
 	next.Refresh(id, profiles)
 	if len(next.Servers) > 4096 {
-		return errors.New("catalogue exceeds 4096 servers")
+		return "", errors.New("catalogue exceeds 4096 servers")
 	}
-	return a.reconcileSubscription(ctx, next)
+	if err := a.reconcileSubscription(ctx, next); err != nil {
+		return "", err
+	}
+	if warning != "" {
+		a.subscriptionWarnings[id] = warning
+	} else {
+		delete(a.subscriptionWarnings, id)
+	}
+	return warning, nil
 }
 
 func (a *App) refreshDue(ctx context.Context) {
@@ -160,12 +245,14 @@ func (a *App) refreshDue(ctx context.Context) {
 	}
 	a.mu.Lock()
 	var id string
+	now := time.Now()
 	for _, sub := range a.state.Subscriptions {
-		if sub.RefreshMinutes > 0 && time.Since(sub.RefreshedAt) >= time.Duration(sub.RefreshMinutes)*time.Minute {
+		age := now.Sub(sub.RefreshedAt)
+		if sub.RefreshMinutes > 0 && (age < 0 || age >= time.Duration(sub.RefreshMinutes)*time.Minute) {
 			// Rotate on failures too, without modifying durable last-success evidence.
-			if _, ok := a.refreshAttempts[sub.ID]; !ok || time.Since(a.refreshAttempts[sub.ID]) >= time.Minute {
+			if last, ok := a.refreshAttempts[sub.ID]; !ok || last.After(now) || now.Sub(last) >= time.Minute {
 				id = sub.ID
-				a.refreshAttempts[id] = time.Now()
+				a.refreshAttempts[id] = now
 				break
 			}
 		}
@@ -184,6 +271,7 @@ func (a *App) setSubscription(ctx context.Context, id, name, raw string, minutes
 			return errors.New("unknown subscription")
 		}
 		delete(a.refreshAttempts, id)
+		delete(a.subscriptionWarnings, id)
 		next.Subscriptions = slices.Delete(next.Subscriptions, i, i+1)
 		next.Refresh(id, nil)
 		return a.reconcileSubscription(ctx, next)
@@ -213,6 +301,7 @@ func (a *App) setSubscription(ctx context.Context, id, name, raw string, minutes
 			// Keep the old validated snapshot until a successful fetch of the new URL.
 			next.Subscriptions[i].RefreshedAt = time.Time{}
 			next.Subscriptions[i].URL = canonical
+			delete(a.subscriptionWarnings, id)
 		}
 	}
 	_, err = a.save(next)

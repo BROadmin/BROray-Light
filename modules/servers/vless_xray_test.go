@@ -77,6 +77,9 @@ func TestVLESSShareLinkXrayConfig(t *testing.T) {
 			check("encryption/"+mode+"/"+roundTrip, vlessMatrixLink("raw", "tls", url.Values{"encryption": {value}}))
 		}
 	}
+	check("ws-heartbeat", vlessMatrixLink("ws", "tls", url.Values{"heartbeatPeriod": {"15"}}))
+	check("trojan-ws-heartbeat", "trojan://pw@node.example:443?type=ws&heartbeatPeriod=18")
+	check("hy2-gecko-hopping", "hy2://pw@node.example:443,2000-2200?obfs=gecko&obfs-password=fixture&mportHopInt=17&minPacketSize=256&maxPacketSize=1300")
 	check("raw-header", vlessMatrixLink("raw", "none", url.Values{"header": {`{"type":"http","request":{"path":["/fixture"]}}`}}))
 	check("tls-pin", vlessMatrixLink("raw", "tls", url.Values{"pcs": {strings.Repeat("de", 32)}, "vcn": {"cert.example.test"}}))
 	check("mkcp-legacy", vlessMatrixLink("kcp", "none", url.Values{"mtu": {"1400"}, "seed": {"fixture"}}))

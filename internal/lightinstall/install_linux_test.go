@@ -258,7 +258,7 @@ func testRollbackOnUnreadyCandidate(t *testing.T, outage bool) {
 	t.Helper()
 	l := testLayout(t)
 	t.Setenv("BRORAY_LIGHT_INSTALL_FIXTURE", "1")
-	t.Setenv("BRORAY_LIGHT_INSTALL_HEALTH_FAIL", "3.5.11")
+	t.Setenv("BRORAY_LIGHT_INSTALL_HEALTH_FAIL", "3.5.14")
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -284,7 +284,7 @@ func testRollbackOnUnreadyCandidate(t *testing.T, outage bool) {
 	candidate := append(append([]byte(nil), binary...), 'T')
 	updateCtx, stopUpdate := context.WithTimeout(context.Background(), 3500*time.Millisecond)
 	defer stopUpdate()
-	if err := l.replace(updateCtx, "3.5.11", bytes.NewReader(candidate)); err == nil ||
+	if err := l.replace(updateCtx, "3.5.14", bytes.NewReader(candidate)); err == nil ||
 		!strings.Contains(err.Error(), "installation rolled back") {
 		t.Fatalf("expected confirmed rollback, got %v", err)
 	}
@@ -324,7 +324,7 @@ func TestReplaceRefusesUnreadyRunningInstallation(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("BRORAY_LIGHT_INSTALL_HEALTH_FAIL", Version)
-	updateErr := l.replace(ctx, "3.5.11", bytes.NewReader(binary))
+	updateErr := l.replace(ctx, "3.5.14", bytes.NewReader(binary))
 	if updateErr == nil || !strings.Contains(updateErr.Error(), "active connection remains unavailable") {
 		t.Errorf("expected refusal due to existing service readiness, got %v", updateErr)
 	}

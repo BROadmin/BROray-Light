@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/BROadmin/broray-light/modules/servers"
@@ -80,5 +81,31 @@ func TestVLESSRefreshDoesNotUpgradeAnotherOwnersEntry(t *testing.T) {
 	if len(state.Servers) != 2 || len(state.Servers[0].Sources) != 0 ||
 		ProfileKey(state.Servers[0].Profile) != ProfileKey(legacy) || state.Active != legacy.ID {
 		t.Fatal("refresh rewrote or removed the independently owned connection")
+	}
+}
+
+func TestRefresh3510DroppedSettings(t *testing.T) {
+	for _, uri := range []string{
+		"trojan://pw@node.example:443?type=ws&heartbeatPeriod=18",
+		"hy2://pw@node.example:443?mport=443,8800-8900&mportHopInt=17",
+		"vless://11111111-1111-4111-8111-111111111111@node.example:443?type=ws&security=tls&heartbeatPeriod=18",
+	} {
+		full, err := servers.ParseLink(uri)
+		if err != nil {
+			t.Fatal(err)
+		}
+		legacy, err := servers.ParseLink(uri[:strings.LastIndexByte(uri, '&')])
+		if err != nil {
+			t.Fatal(err)
+		}
+		legacy.URI, legacy.ID, legacy.Name = uri, "srv-legacy", "Local"
+		if ProfileKey(full) == ProfileKey(legacy) {
+			t.Fatalf("option missing for %s", full.Protocol)
+		}
+		state := State{Schema: 1, Active: legacy.ID, Servers: []Entry{{Profile: legacy, Sources: []string{"sub"}, Renamed: true}}}
+		state.Refresh("sub", []servers.Server{full})
+		if len(state.Servers) != 1 || state.Servers[0].Profile.ID != state.Active || state.Servers[0].Profile.Name != "Local" || ProfileKey(state.Servers[0].Profile) != ProfileKey(full) {
+			t.Fatalf("lost local identity when refreshing %s", full.Protocol)
+		}
 	}
 }

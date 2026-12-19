@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	Version      = "3.5.10"
+	Version      = "3.5.13"
 	Product      = "BROray-Light"
 	Channel      = "stable"
 	ReleaseBase  = "https://github.com/BROadmin/BROray-Light/releases"

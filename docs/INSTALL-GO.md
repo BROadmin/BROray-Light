@@ -1,12 +1,10 @@
-# Установка BROray-Light 3.5.10 по шагам
+# Установка и обновление BROray-Light 3.5.13
 
-Откройте терминал Entware, вставьте готовую команду и зайдите в BROray-Light. Команда сама выберет архив для вашего роутера, проверит его и запустит установку.
+Для обновления с Go 3.5.10 откройте **Главная → BROray-Light → Проверить обновление → Обновить**. Для установки через Entware выберите [загрузку с GitHub](#online) или [локальный комплект](https://github.com/BROadmin/BROray-Light/releases/download/v3.5.13/BROray-Light-3.5.13-Entware.zip) с архивами и командой. Переход на Go-версию 3.5.13 с Go-версии 3.5.10 выполняется поверх действующей установки. Сначала сохраните закрытую копию каталога `/opt/broray-light/state` и исходные ссылки. В них могут быть пароли. Запланируйте короткий перерыв связи и убедитесь, что доступ к роутеру сохранится при перезапуске прокси. Удалять 3.5.10 или переустанавливать Xray не нужно.
 
-- **Устанавливаете впервые** — начните с [подготовки роутера](#1-подготовьте-роутер).
-- **Терминал Entware открыт, curl уже работает** — переходите к [команде установки](#install).
-- **Установлен Light 1.x или 2.0** — сначала сохраните данные и выполните [переход со старой версии](#переход-с-shell-light-1x20).
-- **Установлен Light на Go** — см. [обновление и переустановку](#обновления-и-восстановление).
-- [Полное удаление BROray-Light 3.5.10](#remove)
+Каждая команда установки рассчитана на штатный каталог `/opt/broray-light` и службу `S24broray-light`. Если уже работает отдельная сборка `S88broray-light-preview`, остановитесь. Команда не обновляет её каталог и может создать вторую службу на том же порту. Повторная установка 3.5.13 поверх штатной 3.5.13 допустима. Берите архив и текст команды из одного комплекта.
+
+Если у вас shell Light 1.x или 2.0, сначала прочитайте [инструкцию перехода](#переход-с-shell-light-1x20).
 
 ## 1. Подготовьте роутер
 
@@ -33,27 +31,92 @@ exec sh
 
 Если снова видите `(config)>`, проверьте доступ в OPKG и готовность Entware перед продолжением.
 
-### Вариант Б. SSH из домашней сети
+## 3. Загрузите архив на роутер
 
-В PuTTY, Termius или другом SSH-клиенте укажите локальный IP роутера, например `192.168.1.1`. Войдите как `root` с паролем **Entware** на порту, который настраивали для Entware. Это часто `222` или `22`. При вводе пароля символы могут не отображаться.
+Выполните `opkg print-architecture`. В распакованном комплекте найдите файл для своей архитектуры. Если присутствует также строка с тем же именем и суффиксом `_kn`, используйте базовое имя. При нескольких разных архитектурах или только строке с `_kn` остановитесь.
 
-Если у вас есть только внешний адрес панели роутера, выберите веб-терминал. Для входа в сам BROray-Light дальше понадобится учётная запись **роутера**.
+| Entware | Архив |
+| --- | --- |
+| `aarch64-3.10` | `broray-light-3.5.13-linux-arm64.tar.gz` |
+| `armv7-3.2` | `broray-light-3.5.13-linux-armv7.tar.gz` |
+| `mipsel-3.4` | `broray-light-3.5.13-linux-mipsel.tar.gz` |
+| `mips-3.4` | `broray-light-3.5.13-linux-mips.tar.gz` |
 
-## 3. Установите curl и сертификаты
-
-Если `curl` уже установлен и загрузки HTTPS работают, переходите к шагу 4. Иначе скопируйте команду, вставьте её в терминал и нажмите Enter.
-
-```sh
-opkg update && opkg install ca-bundle ca-certificates curl
-```
-
-Дождитесь возврата строки с `#`. Если `opkg` сообщает об ошибке, сначала проверьте, что открыт терминал Entware и роутер подключён к интернету.
+Через файловый менеджер веб-панели загрузите выбранный файл без переименования и распаковки в корень накопителя Entware (`/opt`). Можно использовать другую папку на накопителе, если в терминале перейти в неё командой `cd` перед установкой. Для ARMv7 нужна поддержка VFPv3.
 
 <a name="install"></a>
 
-## 4. Установите BROray-Light
+## 4. Выполните в терминале Entware
 
-Скопируйте **весь блок** кнопкой копирования, вставьте в тот же терминал и нажмите Enter. Вставлять свои значения в команду не нужно.
+Скопируйте блок целиком из файла `BROray-Light-3.5.13-Entware.txt` из того же комплекта. Ниже приведена команда для текущих архивов. Она проверяет SHA-256 архива и программы, запускает новый установщик и проверяет готовность службы. После пересборки используйте заново созданный файл команды.
+
+```sh
+(
+  set -eu
+  fail() { printf '%s\n' "$*" >&2; exit 1; }
+  [ "$(id -u)" = 0 ] || fail 'Откройте терминал Entware с правами root.'
+  command -v opkg >/dev/null || fail 'Команда opkg не найдена. Проверьте, что открыт терминал Entware.'
+
+  arches=$(opkg print-architecture) || fail 'Не удалось узнать архитектуру Entware.'
+  arch=$(printf '%s\n' "$arches" | awk '
+    $1 == "arch" && $2 != "" && $2 != "all" && $2 != "noarch" { names[$2] = 1 }
+    END {
+      for (name in names) {
+        base = name
+        if (sub(/_kn$/, "", base) && base !~ /_kn$/ && (base in names)) continue
+        print name
+      }
+    }
+  ') || fail 'Не удалось обработать список архитектур Entware.'
+  case "$arch" in
+    aarch64-3.10)
+      target=arm64
+      archive_sha=06078d18571251a8b8665e83c40f248b55a60f63c5937087b1a08da74bb8cb42
+      binary_sha=0d38b775e47769089b97ddfbf5258b513ff9233e7f975737da315bc5354a4cc3 ;;
+    armv7-3.2)
+      target=armv7
+      archive_sha=14f07d6b50805634c3f4cc610190c5a5752491f4dbfea268d0fd93553ea811c6
+      binary_sha=465ed60cf021897b1ec45bc0fadd49d272233471f35f5d9fee30bb3c2990efa6 ;;
+    mipsel-3.4)
+      target=mipsel
+      archive_sha=c73269119d5c88f2bb6ef1ddc3d167cbf147c9acae4405568522a483e44371d6
+      binary_sha=89eddad85f8f3224c8fc6c41c342ad62dd9dca576348ed30956d8d986482917b ;;
+    mips-3.4)
+      target=mips
+      archive_sha=ce2090147f8f4ca5d87223bc1ba5308371a579870796045a7a11cf49208fda39
+      binary_sha=1b4cf8db28c9facc67403fade8dd20276e65ba8f3e73035820b5c4723cda25c2 ;;
+    *) fail 'Не удалось выбрать архив. Выполните opkg print-architecture и сверьтесь с таблицей совместимости.' ;;
+  esac
+
+  name=broray-light-3.5.13-linux-$target.tar.gz
+  src=/opt/$name
+  if [ ! -f "$src" ]; then src=./$name; fi
+  [ -f "$src" ] && [ ! -L "$src" ] || fail "Загрузите файл $name в корень накопителя Entware (/opt) и повторите команду."
+  umask 077
+  work=$(mktemp -d /tmp/broray-light-install.XXXXXX) || fail 'Не удалось создать временный каталог в /tmp.'
+  trap 'rm -f "$work/release.tar.gz" "$work/broray-light"; rmdir "$work"' 0
+  trap 'exit 1' HUP INT TERM
+  cp "$src" "$work/release.tar.gz" || fail 'Не удалось скопировать архив в /tmp. Проверьте свободное место.'
+  printf 'Проверяем BROray-Light 3.5.13 для %s…\n' "$target"
+  printf '%s  %s\n' "$archive_sha" "$work/release.tar.gz" | sha256sum -c - ||
+    fail 'Контрольная сумма архива не совпала. Установка отменена.'
+  tar -xzf "$work/release.tar.gz" -C "$work" broray-light ||
+    fail 'Не удалось извлечь установщик. Проверьте свободное место в /tmp.'
+  printf '%s  %s\n' "$binary_sha" "$work/broray-light" | sha256sum -c - ||
+    fail 'Контрольная сумма установщика не совпала.'
+  "$work/broray-light" install --sha256 "$binary_sha" ||
+    fail 'Установщик завершился с ошибкой. Посмотрите сообщение выше.'
+  /opt/broray-light/bin/broray-light ready --version 3.5.13 ||
+    fail 'Проверьте журнал /tmp/broray-light/run/daemon.log.'
+  printf '%s\n' 'BROray-Light 3.5.13 установлен. Откройте интерфейс на порту 8080.'
+)
+```
+
+<a name="online"></a>
+
+### Установка напрямую с GitHub
+
+Если у роутера есть доступ к GitHub, вместо шагов 3 и 4 выполните один блок в терминале Entware. Для HTTPS нужны curl и сертификаты (`opkg update && opkg install ca-bundle ca-certificates curl`). Для установки без статистики добавьте `--no-install-statistics` после `install`.
 
 ```sh
 (
@@ -77,30 +140,30 @@ opkg update && opkg install ca-bundle ca-certificates curl
   case "$arch" in
     aarch64-3.10)
       target=arm64
-      archive_sha=ecbe29a5779fad84b96114cdd24e184c4236bfdc0980ca159f48c6e69c8f508d
-      binary_sha=60c23462d7cd2bb6b2a8087f2722517c2189ec8b1ad01f080046f9841c57f5c8 ;;
+      archive_sha=06078d18571251a8b8665e83c40f248b55a60f63c5937087b1a08da74bb8cb42
+      binary_sha=0d38b775e47769089b97ddfbf5258b513ff9233e7f975737da315bc5354a4cc3 ;;
     armv7-3.2)
       target=armv7
-      archive_sha=ab1c39eeee02938ea97008eab88383975677c6e2b997621cddbec04f04f7fe3f
-      binary_sha=942147ec1e18c09548bea71ab1a302987e05acde0bd578e75937597b674fbccd ;;
+      archive_sha=14f07d6b50805634c3f4cc610190c5a5752491f4dbfea268d0fd93553ea811c6
+      binary_sha=465ed60cf021897b1ec45bc0fadd49d272233471f35f5d9fee30bb3c2990efa6 ;;
     mipsel-3.4)
       target=mipsel
-      archive_sha=e39d6a04ce8887293d44c401fc11f5a48f3076c9aea089b77a04eec13f975846
-      binary_sha=e3311365f78c4ade55e872192bfa9ffe3656dd8e064c98576ae20d512f145b6d ;;
+      archive_sha=c73269119d5c88f2bb6ef1ddc3d167cbf147c9acae4405568522a483e44371d6
+      binary_sha=89eddad85f8f3224c8fc6c41c342ad62dd9dca576348ed30956d8d986482917b ;;
     mips-3.4)
       target=mips
-      archive_sha=f4b1572cd383b826aa6d1216c270affd06d13dd1ee44c93de4a3e2756e136ff6
-      binary_sha=86fd3fa300da1a850011f83c90c1ece8ffd240c20ba02889570098c3e6ac217b ;;
+      archive_sha=ce2090147f8f4ca5d87223bc1ba5308371a579870796045a7a11cf49208fda39
+      binary_sha=1b4cf8db28c9facc67403fade8dd20276e65ba8f3e73035820b5c4723cda25c2 ;;
     *) fail 'Не удалось выбрать архив. Выполните opkg print-architecture и сверьтесь с таблицей совместимости.' ;;
   esac
 
   work=$(mktemp -d /tmp/broray-light-install.XXXXXX) || fail 'Не удалось создать временный каталог в /tmp.'
   trap 'rm -f "$work/release.tar.gz" "$work/broray-light"; rmdir "$work"' 0
   trap 'exit 1' HUP INT TERM
-  base=https://github.com/BROadmin/BROray-Light/releases/download/v3.5.10
-  printf 'Скачиваем BROray-Light 3.5.10 для %s…\n' "$target"
+  base=https://github.com/BROadmin/BROray-Light/releases/download/v3.5.13
+  printf 'Скачиваем BROray-Light 3.5.13 для %s…\n' "$target"
   curl -q -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 120 \
-    -o "$work/release.tar.gz" "$base/broray-light-3.5.10-linux-$target.tar.gz" ||
+    -o "$work/release.tar.gz" "$base/broray-light-3.5.13-linux-$target.tar.gz" ||
     fail 'Не удалось скачать архив. Проверьте интернет и время на роутере.'
   printf '%s  %s\n' "$archive_sha" "$work/release.tar.gz" | sha256sum -c - ||
     fail 'Контрольная сумма архива не совпала. Скачанный файл удалён.'
@@ -110,17 +173,15 @@ opkg update && opkg install ca-bundle ca-certificates curl
     fail 'Контрольная сумма установщика не совпала.'
   "$work/broray-light" install --sha256 "$binary_sha" ||
     fail 'Установщик завершился с ошибкой. Посмотрите сообщение выше.'
-  printf '%s\n' 'BROray-Light 3.5.10 установлен. Откройте интерфейс на порту 8080.'
+  printf '%s\n' 'BROray-Light 3.5.13 установлен. Откройте интерфейс на порту 8080.'
 )
 ```
 
-## 5. Дождитесь результата
+## 5. Проверьте результат
 
-Дождитесь сообщения **«BROray-Light 3.5.10 установлен»**. Если команда остановилась, посмотрите последнюю строку в терминале. При ошибке загрузки проверьте интернет и время роутера. При сообщении `unsafe directory /opt/etc/init.d` проверьте, что накопитель Entware принадлежит администратору и защищён от записи посторонними. [Решение проблем на сайте](https://docs.brovibe.cloud/broray-light/troubleshooting/)
+После сообщения об успехе войдите в WebUI заново. На Главной проверьте версию 3.5.13, выбранный сервер и состояние подключения. Проверьте порядок, исключения и подписки. Загруженный архив можно удалить из папки загрузки. Если проверка суммы не прошла, сверьте название файла и комплект поставки. Если установщик сообщает о неготовности действующей службы, восстановите подключение в 3.5.10 и повторите обновление.
 
-**«Не удалось выбрать архив»**. Скопируйте блок из [шага 4](#install) заново и повторите установку. Если ошибка повторится, выполните `opkg print-architecture` и [сверьте результат с таблицей](#ручное-скачивание-и-совместимость).
-
-## 6. Откройте WebUI и подключите сервер
+## 6. При первой установке откройте WebUI и подключите сервер
 
 1. Из домашней сети откройте адрес вашего роутера с портом `8080`. Например, для роутера `192.168.1.1` это `http://192.168.1.1:8080/`.
 2. Войдите **учётной записью роутера с правами управления**, например admin. Если на роутере уже зарегистрирован KeenDNS или CrazeDNS, снаружи используйте `https://brolight.ДОМЕН-РОУТЕРА/`. При задержке появления внешнего адреса начните с локального.
@@ -132,28 +193,29 @@ opkg update && opkg install ca-bundle ca-certificates curl
 
 1. Сохраните на компьютере ссылки серверов, адреса подписок, порядок, исключения и параметры резервирования. Если хотите сохранить копию конфигурации, скопируйте каталоги `/opt/broray-light/config`, `/opt/broray-light/servers` и `/opt/broray-light/subscriptions`. Храните копию в закрытом месте.
 2. Удалите прежний Light по инструкции к вашей версии. Если Keenetic сообщает, что старый интерфейс используется, сначала уберите его из соответствующей политики и повторите штатную очистку. Entware сохраните. [Руководство Light 2.0](https://github.com/BROadmin/BROray-Light/blob/v2.0.0/docs/beginner-installation.md)
-3. Установите 3.5.10 по [шагам выше](#install). Добавьте сохранённые ссылки и подписки, восстановите порядок и исключения, затем активируйте сервер.
+3. Установите 3.5.13 по [шагам выше](#install). Добавьте сохранённые ссылки и подписки, восстановите порядок и исключения, затем активируйте сервер.
 
 Установщик проверяет наличие полного BROray и старого Light. При таком конфликте он останавливается и сообщает причину.
 
 ## Обновления и восстановление
 
-На уже установленной Go-версии откройте **Главная → BROray-Light → Проверить обновление**. Если есть новый выпуск, нажмите **Обновить**. Light проверяет подпись манифеста, размер и SHA-256 архива.
+При обновлении через WebUI проверяются подпись и срок действия манифеста Stable Light, архитектура и SHA-256 архива. Для повторной установки той же версии запустите команду установки из этого руководства.
 
-Если у вас уже установлена Go-версия 3.5.10, выполните [проверяемую команду установки](#install) поверх неё. Она заменит сборку с сохранением настроек, серверов и подписок. Кнопка «Обновить» в WebUI предназначена для перехода на более высокий номер версии. После переустановки проверьте блок «Проект и поддержка» на Главной.
+Готовность установленной службы проверяет `/opt/broray-light/bin/broray-light ready --version 3.5.13`. Журнал находится в `/tmp/broray-light/run/daemon.log`. Если новая служба не подтвердила готовность во время замены, установщик пытается вернуть прежнюю. После прерывания установки выполните `/opt/broray-light/bin/broray-light recover`. Завершённое обновление эта команда не отменяет.
 
-Для проверки службы из Entware используется `/opt/broray-light/bin/broray-light ready --version 3.5.10`. Для повтора незавершённой установки или отката есть команда `/opt/broray-light/bin/broray-light recover`. Журнал службы находится в `/tmp/broray-light/run/daemon.log`.
+### Совместимость ядра на MIPS
+
+При установке Xray 26.11.9 из Light 3.5.13 на MIPS и MIPSEL выбирается файл `xray_softfloat`. При обновлении самого Light ранее установленное ядро сохраняется.
 
 <a name="remove"></a>
 
-## Полное удаление BROray-Light
+<a name="remove"></a>
 
-**Только для стандартной установки Go 3.5.10.** Команда удалит службу, автозапуск, собственное ядро Xray приложения, настройки, серверы, подписки и журналы. Entware и другие приложения останутся. Для пакетной версии 2.0 используйте [инструкцию к ней](https://github.com/BROadmin/BROray-Light/blob/v2.0.0/docs/beginner-installation.md#10-удаление).
+## Остановка и удаление
 
-1. Сохраните нужные ссылки и резервную копию `/opt/broray-light/state` за пределами роутера. В копии могут быть пароли и токены.
-2. Переведите устройства и политики, использующие Light, на другое подключение. Проверьте доступ в интернет.
-3. В локальном WebUI Light откройте **Главная → Keenetic**. Если управление включено, нажмите **Отключить**. Если появится **Повторить очистку**, сначала уберите интерфейс Light из политик роутера. Повторите очистку и дождитесь статуса **Управление выключено**.
-4. Дождитесь окончания обновлений. Откройте терминал Entware от `root` в домашней сети и вставьте блок целиком. Он скачает [скрипт удаления](https://github.com/BROadmin/BROray-Light/blob/1d310ee89b7f67dbd4e5be2cbfcb4b8a8b03d7e0/tools/remove-light-3.5.10.sh) и проверит SHA-256 перед запуском.
+Чтобы остановить службу с сохранением данных, выполните `/opt/etc/init.d/S24broray-light stop`. Для запуска используйте `/opt/etc/init.d/S24broray-light start`. [Архивная инструкция полного удаления 3.5.10](https://github.com/BROadmin/BROray-Light/blob/526a751244f07ef6d3551607433549d73f2ebd97/docs/INSTALL-GO.md#remove) предназначена только для прежней версии. При переходе на 3.5.13 удаление не требуется.
+
+**Полное удаление Go 3.5.13** сотрёт серверы, настройки, подписки, журналы и собственное ядро Xray. Сохраните копию, переключите устройства на другое подключение и отключите управление интерфейсом Light. [Пошаговая инструкция](https://docs.brovibe.cloud/broray-light/maintenance/#light-terminal-full-remove). В терминале Entware от root выполните блок и подтвердите удаление словом `DELETE`. Если скрипт запросит `DONE`, сначала удалите только своё правило публикации Light в KeenDNS или CrazeDNS. При сомнениях прервите удаление.
 
 ```sh
 (
@@ -161,42 +223,13 @@ opkg update && opkg install ca-bundle ca-certificates curl
   umask 077
   work=$(mktemp -d /tmp/broray-light-remove.XXXXXX) || exit 1
   trap 'rm -f "$work/remove.sh"; rmdir "$work"' 0
-  url=https://raw.githubusercontent.com/BROadmin/BROray-Light/1d310ee89b7f67dbd4e5be2cbfcb4b8a8b03d7e0/tools/remove-light-3.5.10.sh
-  sha=85e3ee9d0c04cce67ff82e7a493cf6c473788d409d59537a844c458d88a8a060
+  url=https://raw.githubusercontent.com/BROadmin/BROray-Light/v3.5.13/tools/remove-light-3.5.13.sh
+  sha=8f761f4dfd15ecb7758203e848bdf203aa129822b82ecff1c8ed0ba785cff49f
   curl -q -fsS --proto '=https' --connect-timeout 10 --max-time 60 -o "$work/remove.sh" "$url" || exit 1
   printf '%s  %s\n' "$sha" "$work/remove.sh" | sha256sum -c - || exit 1
   sh "$work/remove.sh"
 )
 ```
-
-5. Введите **`DELETE`** и нажмите Enter, только если готовы потерять данные Light. Другой ответ отменит операцию.
-6. Если скрипт запросит **`DONE`**, служба уже остановлена. В панели роутера откройте KeenDNS или CrazeDNS и проверьте доступ к веб-приложениям. Удалите только правило `brolight`, созданное для Light и ведущее на локальный адрес роутера с портом `8080`. Сохраните изменения. Если правила Light больше нет, введите `DONE`. При сомнениях прервите удаление. Чужие правила и сам домен оставьте.
-7. Дождитесь сообщения **«BROray-Light 3.5.10 удалён»**. Проверьте интернет на устройствах и убедитесь, что для Light не осталось внешнего доступа. Скрипт сам не меняет настройки роутера.
-
-Если не найден `flock`, выполните `opkg update && opkg install flock` и повторите команду. Если скрипт сообщает о неизвестных файлах, незавершённом обновлении или работающем процессе, сохраните текст ошибки для поддержки. Не стирайте каталоги вручную.
-
-Чтобы только остановить службу и сохранить данные, выполните `/opt/etc/init.d/S24broray-light stop`. Для запуска используйте `/opt/etc/init.d/S24broray-light start`.
-
-## Ручное скачивание и совместимость
-
-Выполните `opkg print-architecture`, если хотите скачать архив вручную. Для бинарника ARMv7 нужна поддержка VFPv3.
-
-Если рядом с именем из таблицы есть такое же имя с суффиксом `_kn`, скрипт выберет базовую архитектуру. Например, для пары `aarch64-3.10` и `aarch64-3.10_kn` он скачает ARM64. Порядок строк и числа в конце строк на выбор не влияют.
-
-Если есть только запись с `_kn`, неизвестное имя или несколько разных архитектур, скрипт остановится до скачивания. Не выбирайте архив наугад. Пришлите в поддержку модель роутера и вывод `opkg print-architecture`.
-
-| Архитектура пакетов Entware | Архив Linux |
-| --- | --- |
-| `aarch64-3.10` | [ARM64](https://github.com/BROadmin/BROray-Light/releases/download/v3.5.10/broray-light-3.5.10-linux-arm64.tar.gz) |
-| `armv7-3.2` | [ARMv7](https://github.com/BROadmin/BROray-Light/releases/download/v3.5.10/broray-light-3.5.10-linux-armv7.tar.gz) |
-| `mipsel-3.4` | [MIPSEL](https://github.com/BROadmin/BROray-Light/releases/download/v3.5.10/broray-light-3.5.10-linux-mipsel.tar.gz) |
-| `mips-3.4` | [MIPS](https://github.com/BROadmin/BROray-Light/releases/download/v3.5.10/broray-light-3.5.10-linux-mips.tar.gz) |
-
-Сверьте SHA-256 архива перед распаковкой в отдельный каталог внутри `/tmp`. Для команды `./broray-light install --sha256` возьмите SHA-256 **извлечённого бинарника** для своей архитектуры. [Контрольные суммы архивов](https://github.com/BROadmin/BROray-Light/releases/download/v3.5.10/SHA256SUMS) · [Контрольные суммы бинарников](https://github.com/BROadmin/BROray-Light/releases/download/v3.5.10/SHA256SUMS.binaries)
-
-### Совместимость ядра на MIPS
-
-Бинарники Light для MIPS и MIPSEL используют `softfloat`. Официальные архивы Xray 26.11.9 для этих архитектур используют `hardfloat` и требуют поддержки со стороны устройства. Проверка на физическом роутере выполнена на ARM64. Для остальных архитектур проверены сборки. [Проверки](VALIDATION-GO.md)
 
 ## Статистика установок и обновлений
 

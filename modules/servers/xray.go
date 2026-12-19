@@ -102,6 +102,9 @@ func streamSettings(s Server) map[string]any {
 		if t.Host != "" {
 			w["host"] = t.Host
 		}
+		if t.HeartbeatPeriod != nil {
+			w["heartbeatPeriod"] = *t.HeartbeatPeriod
+		}
 		st["wsSettings"] = w
 	case "grpc":
 		st["grpcSettings"] = compact(map[string]any{"serviceName": t.ServiceName, "authority": t.Host, "multiMode": t.Mode == "multi"})
@@ -128,12 +131,16 @@ func streamSettings(s Server) map[string]any {
 		if s.Hysteria.Obfs != "" {
 			os := map[string]any{"password": s.Hysteria.ObfsPassword}
 			if s.Hysteria.Obfs == "gecko" {
-				os["packetSize"] = "512-1200"
+				os["packetSize"] = orDefault(s.Hysteria.GeckoPacketSize, "512-1200")
 			}
 			udp = append(udp, map[string]any{"type": "salamander", "settings": os})
 		}
 		if s.Hysteria.Ports != "" {
-			udp = append(udp, map[string]any{"type": "udphop", "settings": map[string]any{"mode": "intervalremote", "interval": 30, "remotePorts": s.Hysteria.Ports}})
+			interval := s.Hysteria.PortHopInterval
+			if interval == 0 {
+				interval = defaultHysteriaHopInterval
+			}
+			udp = append(udp, map[string]any{"type": "udphop", "settings": map[string]any{"mode": "intervalremote", "interval": interval, "remotePorts": s.Hysteria.Ports}})
 		}
 		if len(udp) > 0 {
 			st["finalmask"] = map[string]any{"udp": udp}

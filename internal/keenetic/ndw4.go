@@ -191,7 +191,8 @@ func memoryAvailableLinux() (uint64, error) {
 	for _, line := range bytes.Split(data, []byte{'\n'}) {
 		p := bytes.Fields(line)
 		if len(p) == 3 && string(p[0]) == "MemAvailable:" && string(p[2]) == "kB" {
-			n, e := strconv.ParseUint(string(p[1]), 10, 64)
+			// Bound kB before converting to bytes, as in BROray 3.5.13 LinuxMemory.
+			n, e := strconv.ParseUint(string(p[1]), 10, 54)
 			if e != nil {
 				return 0, ErrResource
 			}

@@ -1,31 +1,26 @@
-# BROray-Light 3.5.10
+# BROray-Light 3.5.13
 
 BROray-Light — лёгкий менеджер Xray для роутеров Keenetic и Netcraze. Go-бинарник содержит WebUI с тремя страницами и использует учётные записи роутера. Xray устанавливается отдельно с Главной. В разделе «Проект и поддержка» на Главной доступны сайт, GitHub, Telegram и CloudTips.
 
-## Установка по шагам
+## Обновление с Go 3.5.10
 
-Откройте терминал Entware в браузере или по SSH и вставьте готовую команду. Она сама подберёт архив для вашего роутера и проверит его перед установкой. Если Go-версия 3.5.10 уже установлена, этой же командой можно заменить сборку с сохранением настроек. [Инструкция для первой установки](docs/INSTALL-GO.md) · [Открыть команду установки](docs/INSTALL-GO.md#install)
+[BROray-Light 3.5.13 Stable](https://github.com/BROadmin/BROray-Light/releases/tag/v3.5.13) основан на [BROray v3.5.13-r11](docs/UPSTREAM-GO.md). Сохраняются служба, настройки и установленное ядро Xray.
 
-## Полное удаление BROray-Light
+1. Сохраните закрытую копию `/opt/broray-light/state` и исходные ссылки. На время перезапуска связь через прокси прервётся.
+2. На Главной откройте **BROray-Light → Проверить обновление → Обновить**. Приложение проверит подпись манифеста и SHA-256 архива.
+3. Снова войдите в WebUI и проверьте версию и выбранный сервер.
 
-[Команда удаления Go 3.5.10 и подготовка роутера](docs/INSTALL-GO.md#remove) · [Инструкция на сайте](https://docs.brovibe.cloud/broray-light/maintenance/#light-terminal-full-remove). Перед удалением сохраните настройки и переведите устройства на другое подключение. Команда удаляет также локальные профили, подписки и ядро Xray, которое скачал Light.
+Для первой установки или повторной установки той же версии используйте [команду Entware](docs/INSTALL-GO.md#online) либо [локальный комплект](https://github.com/BROadmin/BROray-Light/releases/download/v3.5.13/BROray-Light-3.5.13-Entware.zip) и [инструкцию](docs/INSTALL-GO.md#3-загрузите-архив-на-роутер).
 
-## Скачать Stable 3.5.10 вручную
+[Документация на сайте](https://docs.brovibe.cloud/broray-light/) · [Изменения](CHANGELOG.md) · [Результаты проверок](docs/VALIDATION-GO.md)
 
-| Архитектура пакетов Entware | Архив Linux | Размер архива |
-| --- | --- | ---: |
-| `aarch64-3.10` | [ARM64](https://github.com/BROadmin/BROray-Light/releases/download/v3.5.10/broray-light-3.5.10-linux-arm64.tar.gz) | 3 287 244 Б |
-| `armv7-3.2` | [ARMv7](https://github.com/BROadmin/BROray-Light/releases/download/v3.5.10/broray-light-3.5.10-linux-armv7.tar.gz) | 3 435 192 Б |
-| `mipsel-3.4` | [MIPSEL softfloat](https://github.com/BROadmin/BROray-Light/releases/download/v3.5.10/broray-light-3.5.10-linux-mipsel.tar.gz) | 3 235 973 Б |
-| `mips-3.4` | [MIPS softfloat](https://github.com/BROadmin/BROray-Light/releases/download/v3.5.10/broray-light-3.5.10-linux-mips.tar.gz) | 3 249 967 Б |
+## Сборка
 
-При ручной загрузке сверьте архитектуру командой `opkg print-architecture`. Для архива и извлечённого бинарника опубликованы отдельные контрольные суммы. [Релиз GitHub](https://github.com/BROadmin/BROray-Light/releases/tag/v3.5.10) · [SHA256SUMS](https://github.com/BROadmin/BROray-Light/releases/download/v3.5.10/SHA256SUMS) · [SHA256SUMS.binaries](https://github.com/BROadmin/BROray-Light/releases/download/v3.5.10/SHA256SUMS.binaries)
+В корне репозитория запустите `go run -mod=vendor ./tools/light-release -out dist` с Go 1.24.13. Каталог для результата должен быть новым. При передаче параметров `-issued` и `-expires` в формате RFC3339 сборщик также создаёт неподписанный манифест. Суммы в команде Entware рассчитываются из полученных файлов.
 
 - [Установка и ручной переход с Light 1.x/2.0](docs/INSTALL-GO.md)
 - [Руководство по WebUI, серверам и подпискам](docs/USER-GUIDE-GO.md)
-- [Документация на сайте](https://docs.brovibe.cloud/broray-light/)
-- [История версий](CHANGELOG.md) · [Проверки и ограничения](docs/VALIDATION-GO.md) · [Закреплённый донор](docs/UPSTREAM-GO.md)
+- [История версий](CHANGELOG.md) · [Проверки и ограничения](docs/VALIDATION-GO.md)
+- [Происхождение кода](docs/UPSTREAM-GO.md) · [Лицензия](LICENSE)
 
-При установке WebUI становится доступен на `http://LAN-IP:8080/` и, при зарегистрированном домене роутера, на `https://brolight.ДОМЕН-KEENDNS/`. На тестовом роутере проверена первая сборка ARM64 для версии 3.5.10. Текущая сборка прошла проверку в Linux и браузере. Для ARMv7, MIPSEL и MIPS подтверждены сборки. Официальные MIPSEL/MIPS-архивы Xray 26.11.9 используют hardfloat. [Требования к ядру](docs/INSTALL-GO.md#совместимость-ядра-на-mips)
-
-Переход со старого shell Light выполняется вручную с резервной копией ссылок, подписок и настроек. Последующие обновления Go-версии используют отдельный подписанный канал. Архивы содержат GPL-3.0 и лицензии компонентов. [Лицензия](LICENSE)
+После установки WebUI доступен на `http://LAN-IP:8080/`. При зарегистрированном домене роутера Light автоматически настраивает доступ через `https://brolight.ДОМЕН-KEENDNS/`. Архивы Light содержат GPL-3.0 и лицензии компонентов. Ядро Xray поставляется отдельно.
